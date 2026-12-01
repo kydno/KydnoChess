@@ -1,10 +1,10 @@
 [package]
-name = "en-croissant"
-version = "0.16.1"
-description = "A Modern Chess Database"
+name = "kydnochess"
+version = "1.0.0"
+description = "KydnoChess: chess analysis, review and training (a fork of En Croissant)"
 authors = ["Francisco Salgueiro <fgcdbs@gmail.com>"]
 license = "GPL-3.0-only"
-repository = "https://github.com/franciscoBSalgueiro/en-croissant"
+repository = "https://github.com/kydno/KydnoChess"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -50,7 +50,7 @@ strsim = "0.11.0"
 thiserror = "2"
 log = "0.4.20"
 oauth2 = "5.0.0"
-axum = "0.6.20"
+axum = { version = "0.6.20", features = ["ws"] }
 tar = "0.4.46"
 sysinfo = "0.29.10"
 governor = "0.6.3"

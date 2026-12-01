@@ -3,16 +3,21 @@ import {
   Divider,
   Group,
   InputWrapper,
+  NumberInput,
   SegmentedControl,
+  Select,
   Stack,
   TextInput,
 } from "@mantine/core";
 import { IconCpu, IconUser } from "@tabler/icons-react";
+import { useAtomValue } from "jotai";
 import { useTranslation } from "react-i18next";
 import type { GoMode } from "@/bindings";
 import GoModeInput from "@/components/common/GoModeInput";
 import TimeInput, { type TimeType } from "@/components/common/TimeInput";
 import EngineSettingsForm from "@/components/panels/analysis/EngineSettingsForm";
+import { enginesAtom } from "@/state/atoms";
+import { engineDefaultsAtom } from "@/state/engineDefaults";
 import type { TimeControlField } from "@/utils/clock";
 import type { EngineSettings, LocalEngine } from "@/utils/engines";
 import { EnginesSelect } from "./EnginesSelect";
@@ -22,6 +27,8 @@ export type OpponentSettings =
       type: "human";
       timeControl?: TimeControlField;
       name?: string;
+      /** Hints this player may use per game: undefined/null = unlimited, 0 = none. */
+      hintLimit?: number | null;
       timeUnit?: TimeType;
       incrementUnit?: TimeType;
     }
@@ -35,10 +42,9 @@ export type OpponentSettings =
       incrementUnit?: TimeType;
     };
 
-export const DEFAULT_TIME_CONTROL: TimeControlField = {
-  seconds: 180_000,
-  increment: 2_000,
-};
+// Lives in utils/clock so state/atoms can use it without importing this component.
+export { DEFAULT_TIME_CONTROL } from "@/utils/clock";
+import { DEFAULT_TIME_CONTROL } from "@/utils/clock";
 
 export function OpponentForm({
   sameTimeControl,
@@ -52,6 +58,12 @@ export function OpponentForm({
   setOtherOpponent: React.Dispatch<React.SetStateAction<OpponentSettings>>;
 }) {
   const { t } = useTranslation();
+  const opponentDefault = useAtomValue(engineDefaultsAtom).opponent;
+  const allEngines = useAtomValue(enginesAtom);
+  const defaultEngine =
+    (allEngines ?? []).find(
+      (e): e is LocalEngine => e.type === "local" && e.id === opponentDefault.engineId,
+    ) ?? null;
 
   function updateType(type: "engine" | "human") {
     if (type === "human") {
@@ -64,8 +76,11 @@ export function OpponentForm({
       setOpponent((prev) => ({
         ...prev,
         type: "engine",
-        engine: null,
-        go: ("go" in prev && prev.go) || { t: "Depth", c: 24 },
+        engine: defaultEngine,
+        engineSettings: defaultEngine?.settings || undefined,
+        go: defaultEngine
+          ? { t: "Nodes", c: opponentDefault.nodes }
+          : ("go" in prev && prev.go) || { t: "Depth", c: 24 },
       }));
     }
   }
@@ -106,6 +121,7 @@ export function OpponentForm({
 
       {opponent.type === "engine" && (
         <EnginesSelect
+          preferredId={opponentDefault.engineId}
           engine={opponent.engine}
           setEngine={(engine) =>
             setOpponent((prev) => ({
@@ -206,9 +222,56 @@ export function OpponentForm({
         )}
       </Group>
 
+      {opponent.type === "human" && (
+        <Group wrap="nowrap">
+          <Select
+            allowDeselect={false}
+            data={[
+              { value: "unlimited", label: "Unlimited hints" },
+              { value: "limited", label: "Limited hints" },
+              { value: "none", label: "No hints" },
+            ]}
+            value={
+              opponent.hintLimit == null
+                ? "unlimited"
+                : opponent.hintLimit === 0
+                  ? "none"
+                  : "limited"
+            }
+            onChange={(v) =>
+              setOpponent((prev) =>
+                prev.type === "human"
+                  ? {
+                      ...prev,
+                      hintLimit: v === "unlimited" ? null : v === "none" ? 0 : 3,
+                    }
+                  : prev,
+              )
+            }
+          />
+          {opponent.hintLimit != null && opponent.hintLimit > 0 && (
+            <NumberInput
+              min={1}
+              max={99}
+              allowDecimal={false}
+              allowNegative={false}
+              value={opponent.hintLimit}
+              onChange={(v) => {
+                const n = typeof v === "number" ? v : Number.parseInt(String(v), 10);
+                if (Number.isFinite(n) && n >= 1) {
+                  setOpponent((prev) =>
+                    prev.type === "human" ? { ...prev, hintLimit: Math.min(99, n) } : prev,
+                  );
+                }
+              }}
+            />
+          )}
+        </Group>
+      )}
+
       {opponent.type === "engine" && (
         <Stack>
-          {!opponent.timeControl && (
+          {(!opponent.timeControl || opponent.go?.t === "Nodes") && (
             <GoModeInput
               gameMode
               goMode={opponent.go}

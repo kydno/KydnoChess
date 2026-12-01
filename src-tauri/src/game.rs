@@ -1436,7 +1436,7 @@ async fn request_engine_move(
         }
     }
 
-    let (engine_arc, go_mode, initial_fen, moves, turn) = {
+    let (engine_arc, go_mode, initial_fen, moves, turn, node_cap) = {
         let ctrl = controller.read().await;
 
         if ctrl.status != GameStatus::Playing {
@@ -1458,6 +1458,12 @@ async fn request_engine_move(
         let go = match player_config {
             PlayerConfig::Engine { go, .. } => go,
             _ => return Err(Error::NotEngineTurn),
+        };
+        // A node budget also caps the search when playing on a clock
+        // (e.g. Maia is meant to play at 1 node regardless of time left).
+        let node_cap = match &go {
+            Some(GoMode::Nodes(n)) => Some(*n),
+            _ => None,
         };
 
         let initial_fen = ctrl.initial_fen.clone();
@@ -1484,13 +1490,20 @@ async fn request_engine_move(
             go.unwrap_or(GoMode::Depth(20))
         };
 
-        (engine, go_mode, initial_fen, moves, turn)
+        (engine, go_mode, initial_fen, moves, turn, node_cap)
     };
 
     let best_move = {
         let mut engine = engine_arc.lock().await;
         engine.set_position(&initial_fen, &moves).await?;
-        engine.go(&go_mode).await?;
+        match (&go_mode, node_cap) {
+            (GoMode::PlayersTime(_), Some(n)) => {
+                engine
+                    .send(&format!("{} nodes {}", go_mode.to_uci_string(), n))
+                    .await?
+            }
+            _ => engine.go(&go_mode).await?,
+        }
         engine.wait_for_bestmove().await?
     };
 

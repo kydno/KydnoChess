@@ -1,7 +1,8 @@
 import { getVersion } from "@tauri-apps/api/app";
 
-const APP_NAME = "EnCroissant";
-const APP_REPO = "https://github.com/franciscoBSalgueiro/en-croissant";
+const APP_NAME = "KydnoChess";
+// The contact link sites like lichess and chess.com see in the User-Agent.
+const APP_REPO = "https://github.com/kydno/KydnoChess";
 
 let userAgent = APP_NAME;
 

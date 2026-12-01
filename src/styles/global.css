@@ -56,3 +56,34 @@ body {
 .mantine-ScrollArea-viewport {
   overscroll-behavior: none;
 }
+
+/* "Explain why": the explained move's header jumps back to that move. */
+.explain-focus:not(:disabled):hover {
+  background: var(--mantine-color-default-hover);
+}
+
+/* Game Review → "Reanalyze": dimmed underlined link that brightens on hover. */
+.reanalyse-link {
+  color: var(--mantine-color-dimmed);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 120ms ease;
+}
+.reanalyse-link:hover {
+  color: var(--mantine-color-text);
+}
+.reanalyse-link.reanalyse-error,
+.reanalyse-link.reanalyse-error:hover {
+  color: var(--mantine-color-red-filled);
+}
+
+/* Game Review → player names: open your games against that player. */
+.review-player-link {
+  color: inherit;
+  border-radius: 4px;
+  transition: color 120ms ease;
+}
+.review-player-link:hover {
+  color: var(--mantine-primary-color-filled);
+  text-decoration: underline;
+}

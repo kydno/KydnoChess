@@ -21,12 +21,14 @@ import type {
 import type { ReviewLog } from "ts-fsrs";
 import { z } from "zod";
 import { commands, type BestMoves, type GoMode } from "@/bindings";
-import { DEFAULT_TIME_CONTROL, type OpponentSettings } from "@/components/boards/OpponentForm";
+import type { OpponentSettings } from "@/components/boards/OpponentForm";
+import { DEFAULT_TIME_CONTROL } from "@/utils/clock";
 import { type Position, positionSchema } from "@/components/files/opening";
 import type { LocalOptions } from "@/components/panels/database/DatabasePanel";
 import { positionFromFen, swapMove } from "@/utils/chessops";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { type Engine, type EngineSettings, engineSchema } from "@/utils/engines";
+import { readEngineDefaults } from "./engineDefaults";
 import {
     type LichessGamesOptions,
     lichessGamesOptionsSchema,
@@ -218,14 +220,14 @@ export const materialDisplayAtom = atomWithStorage<"diff" | "all" | "none">(
 );
 export const defaultPanelTabAtom = atomWithStorage<"analysis" | "database" | "annotate" | "info">(
     "default-panel-tab",
-    "info",
+    "analysis",
     undefined,
     { getOnInit: true },
 );
 export const forcedEnPassantAtom = atomWithStorage<boolean>("forced-ep", false);
 export const showCoordinatesAtom = atomWithStorage<"no" | "edge" | "all">(
     "show-coordinates-v2",
-    "no",
+    "edge",
     undefined,
     { getOnInit: true },
 );
@@ -360,6 +362,9 @@ export const gameOpeningBookEnabledAtom = atomWithStorage<boolean>(
 );
 
 export const gameOpeningBookMaxPlyAtom = atomWithStorage<number>("game-opening-book-max-ply", 40);
+
+/** Play mode: show a live eval bar (driven by the default analysis engine). */
+export const gameEvalBarAtom = atomWithStorage<boolean>("game-eval-bar", false);
 
 function tabValue<T extends object | string | boolean | number | null | undefined>(
     family: AtomFamily<string, PrimitiveAtom<T>>,
@@ -697,6 +702,23 @@ export const tabEngineSettingsFamily = atomFamily(
         defaultSettings?: EngineSettings;
         defaultGo?: GoMode;
     }) => {
+        // Settings → Engine Defaults: the default analysis engine is switched on
+        // in every new board at its configured node budget.
+        const analysisDefault = readEngineDefaults().analysis;
+        const isDefaultAnalysis = analysisDefault.engineId === _engineId;
+        if (isDefaultAnalysis) {
+            return atom<{
+                enabled: boolean;
+                settings: EngineSettings;
+                go: GoMode;
+                synced: boolean;
+            }>({
+                enabled: true,
+                settings: defaultSettings || [],
+                go: { t: "Nodes", c: analysisDefault.nodes },
+                synced: false,
+            });
+        }
         return atom<{
             enabled: boolean;
             settings: EngineSettings;
@@ -729,6 +751,27 @@ export const allEnabledAtom = atom((get) => {
         });
 
     return v;
+});
+
+/** Ids of the loaded engines that are switched on in the active tab. */
+export const enabledEngineIdsAtom = atom((get) => {
+    const engines = get(enginesAtom);
+    const tab = get(activeTabAtom);
+    if (!engines || !tab) return [] as string[];
+    return engines
+        .filter((e) => e.loaded)
+        .filter(
+            (engine) =>
+                get(
+                    tabEngineSettingsFamily({
+                        tab,
+                        engineId: engine.id,
+                        defaultSettings: engine.settings ?? undefined,
+                        defaultGo: engine.go ?? undefined,
+                    }),
+                ).enabled,
+        )
+        .map((e) => e.id);
 });
 
 export const enableAllAtom = atom(null, (get, set, value: boolean) => {

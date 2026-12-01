@@ -47,8 +47,8 @@
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420"
   },
-  "productName": "en-croissant",
-  "mainBinaryName": "en-croissant",
+  "productName": "KydnoChess",
+  "mainBinaryName": "kydnochess",
   "identifier": "org.encroissant.app",
   "plugins": {
     "deep-link": {
@@ -76,13 +76,7 @@
   },
   "app": {
     "withGlobalTauri": false,
-    "windows": [
-      {
-        "title": "En Croissant",
-        "visible": false,
-        "decorations": true
-      }
-    ],
+    "windows": [],
     "security": {
       "assetProtocol": {
         "scope": [

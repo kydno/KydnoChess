@@ -18,6 +18,7 @@ mod pgn;
 mod progress;
 mod puzzle;
 mod sound;
+mod web;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -213,7 +214,7 @@ fn main() {
     let log_targets = [
         TargetKind::Stdout,
         TargetKind::LogDir {
-            file_name: Some(String::from("en-croissant.log")),
+            file_name: Some(String::from("kydnochess.log")),
         },
     ];
 
@@ -268,7 +269,7 @@ fn main() {
             let aixchess_extension_path = if aixchess_extension_path.is_file() {
                 aixchess_extension_path
             } else {
-                resource_dir.join("../../libexec/en-croissant/aixchess.duckdb_extension")
+                resource_dir.join("../../libexec/kydnochess/aixchess.duckdb_extension")
             };
             let state = app.state::<AppState>();
             *state
@@ -308,6 +309,12 @@ fn main() {
             #[cfg(desktop)]
             app.handle()
                 .plugin(tauri_plugin_updater::Builder::new().build())?;
+
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
+            // Browser port: serve the backend over HTTP/WebSocket instead of a webview.
+            web::spawn(app.handle().clone());
 
             log::info!("Finished rust initialization");
 

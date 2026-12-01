@@ -2,47 +2,44 @@ import { DragDropContext, Draggable, Droppable } from "@hello-pangea/dnd";
 import {
   Accordion,
   ActionIcon,
-  Button,
+  Box,
   Card,
   Group,
   Paper,
-  Popover,
   ScrollArea,
   Space,
   Stack,
   Tabs,
   Text,
+  Tooltip,
 } from "@mantine/core";
-import {
-  IconChevronsRight,
-  IconPlayerPause,
-  IconSelector,
-  IconSettings,
-} from "@tabler/icons-react";
-import { useNavigate } from "@tanstack/react-router";
+import { IconChevronsRight, IconPlayerPause } from "@tabler/icons-react";
 import { useAtom, useAtomValue } from "jotai";
 import { memo, startTransition, useContext, useDeferredValue, useMemo, useOptimistic } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
+import EvalGraph from "@/components/review/EvalGraph";
 import {
   activeTabAtom,
   allEnabledAtom,
   currentAnalysisTabAtom,
   currentExpandedEnginesAtom,
   enableAllAtom,
+  enabledEngineIdsAtom,
   engineMovesFamily,
   enginesAtom,
+  tabEngineSettingsFamily,
 } from "@/state/atoms";
 import { getVariationLine } from "@/utils/chess";
 import { getPiecesCount, hasCaptures, isOp1, positionFromFen } from "@/utils/chessops";
 import type { Engine } from "@/utils/engines";
 import { getInitials } from "@/utils/format";
 import BestMoves, { arrowColors } from "./BestMoves";
-import EngineSelection from "./EngineSelection";
 import LogsPanel from "./LogsPanel";
 import ReportPanel from "./ReportPanel";
+import SuggestedPanel from "./SuggestedPanel";
 import ScoreBubble from "./ScoreBubble";
 import TablebaseInfo from "./TablebaseInfo";
 
@@ -76,6 +73,14 @@ function AnalysisPanel() {
     [optimisticEngines],
   );
 
+  // Only engines switched on in this board get a card; the chips row above
+  // toggles them (an engine is hidden here, not removed).
+  const enabledIds = useAtomValue(enabledEngineIdsAtom);
+  const enabledEngines = useMemo(
+    () => loadedEngines.filter((e) => enabledIds.includes(e.id)),
+    [loadedEngines, enabledIds],
+  );
+
   const [, enable] = useAtom(enableAllAtom);
   const allEnabled = useAtomValue(allEnabledAtom);
 
@@ -83,7 +88,6 @@ function AnalysisPanel() {
   const [expanded, setExpanded] = useAtom(currentExpandedEnginesAtom);
 
   const [pos] = positionFromFen(currentNodeFen);
-  const navigate = useNavigate();
 
   return (
     <Stack h="100%" pl="sm">
@@ -99,6 +103,7 @@ function AnalysisPanel() {
         keepMounted={false}
       >
         <Tabs.List>
+          <Tabs.Tab value="suggested">Suggested</Tabs.Tab>
           <Tabs.Tab value="engines">{t("Board.Analysis.Engines")}</Tabs.Tab>
           <Tabs.Tab value="report">{t("Board.Analysis.Report")}</Tabs.Tab>
           <Tabs.Tab value="logs" disabled={loadedEngines.length === 0}>
@@ -120,6 +125,9 @@ function AnalysisPanel() {
               document.dispatchEvent(new Event("analysis-panel-scroll"))
             }
           >
+            <Box mb="sm" mr="xs">
+              <EvalGraph height={64} />
+            </Box>
             {pos &&
               (getPiecesCount(pos) <= 7 ||
                 (getPiecesCount(pos) === 8 && (hasCaptures(pos) || isOp1(pos)))) && (
@@ -128,7 +136,7 @@ function AnalysisPanel() {
                   <Space h="sm" />
                 </>
               )}
-            {loadedEngines.length > 1 && (
+            {loadedEngines.length > 0 && (
               <Paper withBorder p="xs" flex={1}>
                 <Group w="100%" gap="xs" wrap="nowrap">
                   <ActionIcon size="lg" variant="default" onClick={() => enable(!allEnabled)}>
@@ -174,10 +182,12 @@ function AnalysisPanel() {
                   onDragEnd={({ destination, source }) => {
                     if (destination?.index === undefined) return;
                     startTransition(async () => {
+                      // Drag indices are among the visible (enabled) cards;
+                      // reorderEngines works on the loaded list.
                       const reordered = reorderEngines(
                         optimisticEngines,
-                        source.index,
-                        destination!.index,
+                        loadedEngines.indexOf(enabledEngines[source.index]),
+                        loadedEngines.indexOf(enabledEngines[destination!.index]),
                       );
                       setOptimisticEngines(reordered);
                       await setEngines(reordered);
@@ -188,13 +198,17 @@ function AnalysisPanel() {
                     {(provided) => (
                       <div ref={provided.innerRef} {...provided.droppableProps}>
                         <Stack w="100%" gap="xs">
-                          {loadedEngines.map((engine, i) => (
-                            <Draggable key={engine.id} draggableId={engine.id} index={i}>
+                          {enabledEngines.map((engine) => (
+                            <Draggable
+                              key={engine.id}
+                              draggableId={engine.id}
+                              index={enabledEngines.indexOf(engine)}
+                            >
                               {(provided) => (
                                 <div ref={provided.innerRef} {...provided.draggableProps}>
                                   <Accordion.Item value={engine.id}>
                                     <BestMoves
-                                      id={i}
+                                      id={loadedEngines.indexOf(engine)}
                                       engine={engine}
                                       fen={rootFen}
                                       moves={moves}
@@ -215,29 +229,6 @@ function AnalysisPanel() {
                   </Droppable>
                 </DragDropContext>
               </Accordion>
-              <Group gap="xs">
-                <Button
-                  flex={1}
-                  variant="default"
-                  onClick={() => {
-                    navigate({ to: "/engines" });
-                  }}
-                  leftSection={<IconSettings size="0.875rem" />}
-                >
-                  {t("Board.Analysis.ManageEngines")}
-                </Button>
-                <Popover width={250} position="top-end" shadow="md">
-                  <Popover.Target>
-                    <ActionIcon variant="default" size="lg">
-                      <IconSelector />
-                    </ActionIcon>
-                  </Popover.Target>
-
-                  <Popover.Dropdown>
-                    <EngineSelection />
-                  </Popover.Dropdown>
-                </Popover>
-              </Group>
             </Stack>
           </ScrollArea>
         </Tabs.Panel>
@@ -262,6 +253,17 @@ function AnalysisPanel() {
           }}
         >
           <LogsPanel />
+        </Tabs.Panel>
+        <Tabs.Panel
+          value="suggested"
+          pt="xs"
+          style={{
+            overflow: "hidden",
+            display: tab === "suggested" ? "flex" : "none",
+            flexDirection: "column",
+          }}
+        >
+          <SuggestedPanel />
         </Tabs.Panel>
       </Tabs>
     </Stack>
@@ -308,30 +310,54 @@ function EngineSummary({
   );
   const score = curEval && curEval.length > 0 ? curEval[0].score : null;
 
+  const [settings, setSettings] = useAtom(
+    tabEngineSettingsFamily({
+      engineId: engine.id,
+      defaultSettings: engine.settings ?? undefined,
+      defaultGo: engine.go ?? undefined,
+      tab: activeTab!,
+    }),
+  );
+  const on = settings.enabled;
+
   return (
-    <Card withBorder c={arrowColors[i]?.strong} py={4} px="xs">
-      <Group gap="xs" wrap="nowrap" justify="center">
-        <Text
-          fw="bold"
-          fz="xs"
-          style={{
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-          }}
-        >
-          {(shorten && engine.name.length > 3) || engine.name.length > 10
-            ? `${getInitials(engine.name)}.`
-            : engine.name}
-        </Text>
-        {score ? (
-          <ScoreBubble size="sm" score={score} />
-        ) : (
-          <Text fz="sm" c="dimmed">
-            ???
+    <Tooltip label={on ? `Stop ${engine.name}` : `Start ${engine.name}`} openDelay={400}>
+      <Card
+        withBorder
+        c={arrowColors[i]?.strong}
+        py={4}
+        px="xs"
+        component="button"
+        onClick={() => setSettings({ ...settings, enabled: !on })}
+        style={{ cursor: "pointer", opacity: on ? 1 : 0.45 }}
+      >
+        <Group gap="xs" wrap="nowrap" justify="center">
+          <Text
+            fw="bold"
+            fz="xs"
+            style={{
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+            }}
+          >
+            {(shorten && engine.name.length > 3) || engine.name.length > 10
+              ? `${getInitials(engine.name)}.`
+              : engine.name}
           </Text>
-        )}
-      </Group>
-    </Card>
+          {!on ? (
+            <Text fz="sm" c="dimmed">
+              off
+            </Text>
+          ) : score ? (
+            <ScoreBubble size="sm" score={score} />
+          ) : (
+            <Text fz="sm" c="dimmed">
+              ???
+            </Text>
+          )}
+        </Group>
+      </Card>
+    </Tooltip>
   );
 }
 

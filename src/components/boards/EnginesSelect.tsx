@@ -7,7 +7,9 @@ import type { LocalEngine } from "@/utils/engines";
 export function EnginesSelect({
   engine,
   setEngine,
+  preferredId,
 }: {
+  preferredId?: string | null;
   engine: LocalEngine | null;
   setEngine: (engine: LocalEngine | null) => void;
 }) {
@@ -17,14 +19,14 @@ export function EnginesSelect({
   useEffect(() => {
     if (engines.length === 0) return;
     if (engine === null) {
-      setEngine(engines[0]);
+      setEngine(engines.find((e) => e.id === preferredId) ?? engines[0]);
     } else {
       const updatedEngine = engines.find((e) => e.id === engine.id);
       if (updatedEngine && updatedEngine !== engine) {
         setEngine(updatedEngine);
       }
     }
-  }, [engine, engines, setEngine]);
+  }, [engine, engines, setEngine, preferredId]);
 
   return (
     <Select

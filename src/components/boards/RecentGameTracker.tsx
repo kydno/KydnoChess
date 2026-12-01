@@ -1,0 +1,105 @@
+import { useAtomValue, useStore as useJotaiStore } from "jotai";
+import { useContext, useEffect, useState } from "react";
+import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { activeTabAtom, tabsAtom } from "@/state/atoms";
+import { analysedByFamily } from "@/state/preAnalysis";
+import {
+    dbGameKey,
+    patchRecentGameAtom,
+    recentGamesAtom,
+    tabRecentGameAtom,
+    upsertRecentGameAtom,
+} from "@/state/recentGames";
+import { mainlineNodes, snapshotGame } from "@/utils/recentGames";
+
+const SAVE_EVERY_MS = 1500;
+
+/**
+ * Keeps "Recent games" up to date for the analysis tab it's mounted in:
+ * database games and games played in KydnoChess are recorded with their
+ * evaluations and how far you've stepped through them. Reopening one restores
+ * the saved evaluations, so pre-analysis carries on where it stopped.
+ */
+export default function RecentGameTracker() {
+    const tree = useContext(TreeStateContext)!;
+    const jotai = useJotaiStore();
+    // Pinned to the tab this board mounted in, so a tab switch can't mix games up.
+    const [myTabId] = useState(() => jotai.get(activeTabAtom));
+    const tab = useAtomValue(tabsAtom).find((t) => t.value === myTabId);
+    const tabKeys = useAtomValue(tabRecentGameAtom);
+
+    const origin = tab?.gameOrigin;
+    const key =
+        origin?.kind === "database"
+            ? dbGameKey(origin.database, origin.gameId)
+            : myTabId
+              ? tabKeys[myTabId]
+              : undefined;
+
+    useEffect(() => {
+        if (!key) return;
+        const isDb = origin?.kind === "database";
+
+        // Restore saved evaluations onto a matching mainline.
+        const saved = jotai.get(recentGamesAtom).find((g) => g.key === key);
+        const { root } = tree.getState();
+        const line = mainlineNodes(root);
+        if (saved && saved.scores.length === line.length && saved.totalMoves === line.length - 1) {
+            const sameMoves = saved.sanLine === line.map((n) => n.san ?? "").join(" ");
+            if (sameMoves) {
+                if (saved.analysedBy) jotai.set(analysedByFamily(myTabId ?? ""), saved.analysedBy);
+                line.forEach((node, ply) => {
+                    const score = saved.scores[ply];
+                    if (score && !node.score) tree.getState().setScoreAt(Array(ply).fill(0), score);
+                });
+            }
+        }
+
+        const record = (top: boolean) => {
+            const { root, headers, position } = tree.getState();
+            if (root.children.length === 0) return;
+            const current = jotai.get(recentGamesAtom).find((g) => g.key === key);
+            const onMainline = position.every((i) => i === 0);
+            const furthestPly = Math.max(current?.furthestPly ?? 0, onMainline ? position.length : 0);
+            const snap = {
+                ...snapshotGame(root, headers),
+                sanLine: mainlineNodes(root)
+                    .map((n) => n.san ?? "")
+                    .join(" "),
+                furthestPly,
+                analysedBy: jotai.get(analysedByFamily(myTabId ?? "")),
+            };
+            if (top || !current) {
+                jotai.set(upsertRecentGameAtom, {
+                    key,
+                    source: current?.source ?? (isDb ? "database" : "played"),
+                    ...(isDb && origin?.kind === "database"
+                        ? { database: origin.database, gameId: origin.gameId }
+                        : {}),
+                    ...snap,
+                    lastOpened: Date.now(),
+                });
+            } else {
+                jotai.set(patchRecentGameAtom, key, snap);
+            }
+        };
+
+        record(true);
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const unsubscribe = tree.subscribe(() => {
+            if (timer) return;
+            timer = setTimeout(() => {
+                timer = null;
+                record(false);
+            }, SAVE_EVERY_MS);
+        });
+        return () => {
+            unsubscribe();
+            if (timer) clearTimeout(timer);
+            record(false);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [key, tree, jotai, myTabId]);
+
+    return null;
+}

@@ -1,6 +1,6 @@
 {
-  "name": "en-croissant",
-  "version": "0.16.1",
+  "name": "kydnochess",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -18,9 +18,13 @@
     "i18n:extract": "i18next-cli extract",
     "i18n:status": "i18next-cli status",
     "i18n:types": "i18next-cli types",
-    "i18n:sync": "i18next-cli sync"
+    "i18n:sync": "i18next-cli sync",
+    "web:backend": "sh scripts/web-backend.sh",
+    "web:frontend": "vite",
+    "web": "sh scripts/web.sh"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@badrap/result": "^0.3.1",
     "@hello-pangea/dnd": "^18.0.1",
     "@lichess-org/chessground": "^10.5.0",

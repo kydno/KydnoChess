@@ -51,6 +51,14 @@ export default function BoardsPage() {
     }
   }, [tabs, setActiveTab, setTabs, t]);
 
+  // After a page reload the restored tabs may not include the (randomly
+  // generated, unpersisted) default active tab id — select the first tab.
+  useEffect(() => {
+    if (tabs.length > 0 && !tabs.some((tab) => tab.value === activeTab)) {
+      setActiveTab(tabs[0].value);
+    }
+  }, [tabs, activeTab, setActiveTab]);
+
   const closeTab = useCallback(
     async (value: string | null, forced?: boolean) => {
       if (pendingClose && !forced) return;

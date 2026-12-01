@@ -9,6 +9,7 @@ import {
   Paper,
   ScrollArea,
   Select,
+  Stack,
   Tabs,
   Text,
 } from "@mantine/core";
@@ -30,7 +31,9 @@ import classes from "./PersonalCard.module.css";
 import { DatabaseViewStateContext } from "../databases/DatabaseViewStateContext";
 import FideInfo from "../databases/FideInfo";
 import OpeningsPanel, { type OpeningSource } from "./PersonalCardPanels/OpeningsPanel";
-import OverviewPanel from "./PersonalCardPanels/OverviewPanel";
+import OverviewPanel, { extractGameStats } from "./PersonalCardPanels/OverviewPanel";
+import ResultsChart from "./PersonalCardPanels/ResultsChart";
+import { getTimeControl } from "@/utils/timeControl";
 import RatingsPanel from "./PersonalCardPanels/RatingsPanel";
 
 function PersonalPlayerCard({
@@ -52,6 +55,18 @@ function PersonalPlayerCard({
   const setActiveTab = useStore(store, (s) => s.setPlayersActiveTab);
 
   const [opened, setOpened] = useState(false);
+  // Database view: results + time control live in the header (next to the name).
+  const [timeControl, setTimeControl] = useState<string | null>(null);
+  const headerStats = extractGameStats(
+    info?.site_stats_data
+      .flatMap((d) => d.data)
+      .filter(
+        (game) =>
+          !timeControl ||
+          timeControl === "any" ||
+          getTimeControl(null, game.time_control) === timeControl,
+      ) ?? [],
+  );
   const { data: fideMatch } = useSWRImmutable(
     isDatabase ? ["fide-profile", name] : null,
     () => getFidePlayer(name),
@@ -111,7 +126,7 @@ function PersonalPlayerCard({
             />
           </Flex>
         ) : isDatabase ? (
-          <Group wrap="nowrap" pr="xl" gap="md">
+          <Group wrap="nowrap" pr={44} gap="md">
             <Avatar src={fide?.photo?.small} size={64} radius="sm">
               <IconUser size={30} />
             </Avatar>
@@ -140,6 +155,45 @@ function PersonalPlayerCard({
                 )}
               </Group>
             </Box>
+            <Stack gap={6} ml="xl" flex={1} miw={230} maw={520}>
+              <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+                {headerStats.total.toLocaleString(i18n.resolvedLanguage)} games
+              </Text>
+              <ResultsChart
+                won={headerStats.won}
+                draw={headerStats.draw}
+                lost={headerStats.lost}
+                size="0.6rem"
+              />
+              <Group gap="sm" wrap="nowrap" justify="space-between">
+                {[
+                  { label: "W", count: headerStats.won, color: "var(--mantine-color-teal-5)" },
+                  { label: "D", count: headerStats.draw, color: "var(--mantine-color-gray-6)" },
+                  { label: "L", count: headerStats.lost, color: "var(--mantine-color-red-4)" },
+                ].map((r) => (
+                  <Group key={r.label} gap={4} wrap="nowrap">
+                    <span
+                      style={{
+                        width: 8,
+                        height: 8,
+                        borderRadius: "50%",
+                        background: r.color,
+                        display: "inline-block",
+                      }}
+                    />
+                    <Text size="xs" c="dimmed">
+                      {r.label}
+                    </Text>
+                    <Text size="xs" fw={600}>
+                      {r.count}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {headerStats.total ? Math.round((r.count / headerStats.total) * 100) : 0}%
+                    </Text>
+                  </Group>
+                ))}
+              </Group>
+            </Stack>
           </Group>
         ) : (
           <Text fz="lg" fw={500} ta="center">
@@ -174,7 +228,13 @@ function PersonalPlayerCard({
             scrollbarSize={6}
             classNames={{ viewport: classes.overviewViewport }}
           >
-            <OverviewPanel playerName={name} info={info} isDatabase={isDatabase} />
+            <OverviewPanel
+              playerName={name}
+              info={info}
+              isDatabase={isDatabase}
+              externalTimeControl={timeControl}
+              onTimeControlChange={setTimeControl}
+            />
           </ScrollArea>
         </Tabs.Panel>
         <Tabs.Panel value="openings" className={classes.panel} style={{ overflow: "hidden" }}>

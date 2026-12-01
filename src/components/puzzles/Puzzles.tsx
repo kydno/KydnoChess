@@ -22,7 +22,7 @@ import { useSessionStorage } from "@mantine/hooks";
 import {
   IconAlertTriangle,
   IconFlame,
-  IconPlus,
+  IconPuzzle,
   IconSettings,
   IconTrash,
   IconX,
@@ -311,6 +311,8 @@ function Puzzles({ id }: { id: string }) {
           p="md"
           style={{
             overflow: "hidden",
+            display: "flex",
+            flexDirection: "column",
           }}
         >
           <AddPuzzle
@@ -553,14 +555,6 @@ function Puzzles({ id }: { id: string }) {
               </Text>
             </Group>
             <Group gap="xs">
-              <Tooltip label={t("Puzzle.NewPuzzle")}>
-                <ActionIcon
-                  disabled={!selectedDb}
-                  onClick={() => generatePuzzle(selectedDb!, true)}
-                >
-                  <IconPlus />
-                </ActionIcon>
-              </Tooltip>
               <Tooltip label={t("Puzzle.AnalyzePosition")}>
                 <ActionIcon
                   disabled={!selectedDb}
@@ -682,6 +676,27 @@ function Puzzles({ id }: { id: string }) {
               {t("Puzzle.ViewSolution")}
             </Button>
           </Group>
+          {/* Fills the panel's leftover space below Hint / Solution. */}
+          <Button
+            mt="sm"
+            variant="light"
+            fullWidth
+            disabled={!selectedDb}
+            onClick={() => generatePuzzle(selectedDb!, true)}
+            style={{ flex: 1, minHeight: "5rem", height: "auto" }}
+            styles={{
+              inner: { height: "100%" },
+              label: {
+                flexDirection: "column",
+                justifyContent: "center",
+                height: "100%",
+                gap: "0.5rem",
+              },
+            }}
+          >
+            <IconPuzzle size="2.25rem" stroke={1.5} />
+            <span style={{ fontSize: "1.05rem" }}>{t("Puzzle.NewPuzzle")}</span>
+          </Button>
         </Paper>
       </Portal>
       <Portal target="#bottomRight" style={{ height: "100%" }}>

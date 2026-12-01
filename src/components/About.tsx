@@ -30,7 +30,7 @@ function AboutModal({
     load();
   }, []);
   return (
-    <Modal centered opened={opened} onClose={() => setOpened(false)} title="En Croissant">
+    <Modal centered opened={opened} onClose={() => setOpened(false)} title="KydnoChess">
       <Text>Version: {info?.version}</Text>
       <Text>Tauri version: {info?.tauri}</Text>
       <Text>
@@ -39,9 +39,13 @@ function AboutModal({
 
       <br />
 
-      <Anchor href="https://www.encroissant.org" target="_blank" rel="noreferrer">
-        www.encroissant.org
-      </Anchor>
+      <Text size="sm" c="dimmed">
+        KydnoChess is built on{" "}
+        <Anchor href="https://www.encroissant.org" target="_blank" rel="noreferrer">
+          En Croissant
+        </Anchor>{" "}
+        by Francisco Salgueiro (GPL-3.0).
+      </Text>
     </Modal>
   );
 }

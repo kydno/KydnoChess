@@ -47,6 +47,12 @@ pub struct EngineProcess {
     running: bool,
     real_multipv: u16,
     start: Instant,
+    /// Searches we told to stop whose final `bestmove` hasn't arrived yet. Until
+    /// it does, any output still belongs to the old position and must not be
+    /// reported as the new one's.
+    stale_searches: u32,
+    /// When the engine last stopped searching (paused, finished or never started).
+    idle_since: Instant,
 }
 
 impl EngineProcess {
@@ -67,6 +73,8 @@ impl EngineProcess {
                 go_mode: GoMode::Infinite,
                 running: false,
                 start: Instant::now(),
+                idle_since: Instant::now(),
+                stale_searches: 0,
             },
             reader,
         ))
@@ -137,6 +145,10 @@ impl EngineProcess {
 
     async fn stop(&mut self) -> Result<(), Error> {
         self.base.stop().await?;
+        if self.running {
+            self.stale_searches += 1;
+            self.idle_since = Instant::now();
+        }
         self.running = false;
         Ok(())
     }
@@ -249,6 +261,46 @@ pub struct EngineOptions {
     pub fen: String,
     pub moves: Vec<String>,
     pub extra_options: Vec<EngineOption>,
+}
+
+/// Quits engines that have been idle (not searching) for at least `max_idle`,
+/// except `keep`. A later request for one of them just starts it again.
+pub async fn reap_idle_engines(
+    state: &AppState,
+    max_idle: std::time::Duration,
+    keep: Option<&(String, String)>,
+) -> usize {
+    let keys: Vec<_> = state
+        .engine_processes
+        .iter()
+        .map(|x| x.key().clone())
+        .collect();
+    let mut reaped = 0;
+    for key in keys {
+        if Some(&key) == keep {
+            continue;
+        }
+        let Some(process) = state.engine_processes.get(&key).map(|p| p.value().clone()) else {
+            continue;
+        };
+        let Ok(mut proc) = process.try_lock() else {
+            continue; // busy right now, so not idle
+        };
+        if proc.running || proc.idle_since.elapsed() < max_idle {
+            continue;
+        }
+        if let Err(e) = proc.kill().await {
+            warn!("failed to quit idle engine {:?}: {e}", key);
+            continue;
+        }
+        drop(proc);
+        state
+            .engine_processes
+            .remove_if(&key, |_, current| Arc::ptr_eq(current, &process));
+        info!("quit idle engine: tab: {}, engine: {}", key.0, key.1);
+        reaped += 1;
+    }
+    reaped
 }
 
 #[tauri::command]
@@ -364,6 +416,10 @@ pub async fn get_best_moves(
         return Ok(None);
     }
 
+    // Big networks (Lc0 BT4) hold several GB each; don't let paused engines from
+    // other tabs pile up while starting another one.
+    reap_idle_engines(&state, std::time::Duration::from_secs(10), Some(&key)).await;
+
     let (mut process, mut reader) = EngineProcess::new(path).await?;
     process.set_options(options.clone()).await?;
     process.go(&go_mode).await?;
@@ -376,7 +432,17 @@ pub async fn get_best_moves(
 
     while let Some(line) = reader.next_line().await? {
         let mut proc = process.lock().await;
-        match parse_one(&line) {
+        let parsed = parse_one(&line);
+        if proc.stale_searches > 0 {
+            // Leftover output from a search we interrupted: skip it, and count
+            // its `bestmove` as the end of that search.
+            if let UciMessage::BestMove { .. } = parsed {
+                proc.stale_searches -= 1;
+            }
+            proc.base.log_engine(&line);
+            continue;
+        }
+        match parsed {
             UciMessage::Info(attrs) => {
                 match parse_uci_attrs(attrs, &proc.options.fen.parse()?, &proc.options.moves) {
                     Ok(best_moves) => {
@@ -447,13 +513,19 @@ pub async fn get_best_moves(
                 .emit(&app)?;
                 proc.last_progress = 100.0;
                 proc.running = false;
+                proc.idle_since = Instant::now();
             }
             _ => {}
         }
         proc.base.log_engine(&line);
     }
     info!("Engine process finished: tab: {}, engine: {}", tab, engine);
-    state.engine_processes.remove(&key);
+    // Only drop our own entry: if this engine was killed and a new one was
+    // started under the same key meanwhile, removing it would orphan the new
+    // process (still running, but no longer stoppable).
+    state
+        .engine_processes
+        .remove_if(&key, |_, current| Arc::ptr_eq(current, &process));
     Ok(None)
 }
 

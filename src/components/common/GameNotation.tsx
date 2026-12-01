@@ -76,6 +76,38 @@ function GameNotation({ topBar, controls }: { topBar?: boolean; controls?: React
     }
   }, [currentFen]);
 
+  // When the move list is resized (e.g. the panel is dragged smaller) and the
+  // selected move ends up cut off, glide it back so the move is fully visible.
+  useEffect(() => {
+    const viewportEl = viewport.current;
+    if (!viewportEl || typeof ResizeObserver === "undefined") return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const keepSelectedVisible = () => {
+      const targetEl = targetRef.current;
+      if (!targetEl) return;
+      const margin = 8;
+      const v = viewportEl.getBoundingClientRect();
+      const t = targetEl.getBoundingClientRect();
+      if (t.height === 0) return;
+      let delta = 0;
+      if (t.top < v.top + margin) delta = t.top - v.top - margin;
+      else if (t.bottom > v.bottom - margin) delta = t.bottom - v.bottom + margin;
+      if (delta !== 0) {
+        viewportEl.scrollTo({ top: viewportEl.scrollTop + delta, behavior: "smooth" });
+      }
+    };
+    // Wait for the resize to settle, then animate once (not on every drag frame).
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(keepSelectedVisible, 90);
+    });
+    observer.observe(viewportEl);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+  }, []);
+
   const [invisibleValue, setInvisible] = useAtom(currentInvisibleAtom);
   const invisible = topBar && invisibleValue;
   const showVariations = useAtomValue(currentShowVariationsAtom);

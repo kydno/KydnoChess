@@ -1,61 +1,99 @@
-<br />
 <div align="center">
-  <a href="https://github.com/franciscoBSalgueiro/en-croissant">
-    <img width="115" height="115" src="https://github.com/franciscoBSalgueiro/en-croissant/blob/master/src-tauri/icons/icon.png" alt="Logo">
-  </a>
 
-<h3 align="center">En Croissant</h3>
+<h1>KydnoChess</h1>
 
-  <p align="center">
-    The Ultimate Chess Toolkit
-    <br />
-    <a href="https://www.encroissant.org"><strong>encroissant.org</strong></a>
-    <br />
-    <br />
-    <a href="https://discord.gg/tdYzfDbSSW">Discord Server</a>
-    ·
-    <a href="https://www.encroissant.org/download">Download</a>
-    .
-    <a href="https://www.encroissant.org/docs">Explore the docs</a>
-  </p>
+<p>Chess analysis, chess.com-style game review, AI move explanations and training.<br />
+Runs in your browser, served from your own machine.</p>
+
+<p><b>v1.0.0</b> · GPL-3.0 · a fork of <a href="https://github.com/franciscoBSalgueiro/en-croissant">En Croissant</a></p>
+
 </div>
 
-En-Croissant is an open-source, cross-platform chess GUI that aims to be powerful, customizable and easy to use.
+## What's in it
 
-## Features
+KydnoChess keeps everything En Croissant does: databases, lichess and chess.com import,
+multi-engine UCI analysis, repertoire training with spaced repetition, puzzles and
+position search. On top of that it adds the following.
 
-- Store and analyze your games from [lichess.org](https://lichess.org) and [chess.com](https://chess.com)
-- Multi-engine analysis. Supports all UCI engines
-- Prepare a repertoire and train it with spaced repetition
-- Simple engine and database installation and management
-- Absolute or partial position search in the database
+**Game Review**
+- A chess.com-style report for every opened game: eval graph, accuracy per player,
+  and counts of Best, Excellent, Good, Inaccuracy, Mistake, Miss and Blunder moves.
+  Click a count to jump to that move.
+- Move-quality badges on the board, including for side-line moves you try yourself.
+- Background pre-analysis of the whole game when you open it, with a live
+  "~x seconds left" estimate. "Analyzed with <engine> · N nodes", and
+  **Analyze again** re-runs it with your current default.
 
-<img src="https://github.com/franciscoBSalgueiro/encroisssant-site/blob/master/public/showcase.webp" />
+**Explain why (AI)**
+- Ask an LLM (OpenAI, Anthropic or OpenRouter key) why a move was a blunder or
+  the best move. It gets the game, the review and fresh engine lines.
+- Explanations stack per move and show up on every move they mention.
+  Ask follow-up questions in place.
 
-## Building from source
+**Engines**
+- Settings → Engine Defaults: pick the engine and node budget (log-scale slider)
+  for hints, your opponent, analysis and the in-game eval bar.
+- Works out of the box with Lc0 networks: BT4, Little Demon 2 and Maia 1100
+  (human-like opponent).
+- Idle engines shut down automatically, so big networks don't pile up in memory.
 
-Refer to the [Tauri documentation](https://tauri.app/start/prerequisites/) for the requirements on your platform.
+**Play**
+- Play against an engine or a friend, with an optional live eval bar and a
+  per-game hint allowance.
 
-En-Croissant uses pnpm as the package manager for dependencies. Refer to the [pnpm install instructions](https://pnpm.io/installation) for how to install it on your platform.
+**Home and databases**
+- **Recent Games** brings together database games you analysed, games you played
+  in KydnoChess and PGN files, each with its analysis status.
+- An empty analysis board opens on **Suggested**: games to continue analysing,
+  your games not analysed yet, and database games against the players you've
+  been studying.
+- Database → player overview shows all your games against that player. Click any
+  of them to analyse it. Player names in reviews link straight there.
+
+**Board**
+- Coordinates inside the edge squares in the opposite square colour, chess.com style.
+
+## Run it (browser)
+
+Requirements: [Node](https://nodejs.org) with [pnpm](https://pnpm.io/installation),
+and [Rust](https://rustup.rs). For Lc0 engines on macOS: `brew install lc0`.
 
 ```bash
-git clone https://github.com/franciscoBSalgueiro/en-croissant
-cd en-croissant
 pnpm install
-pnpm build
+pnpm web        # builds and starts the local backend, then serves http://localhost:1420
 ```
 
-The built app can be found at `src-tauri/target/release`
+Open http://localhost:1420. See [WEB.md](./WEB.md) for how the browser port works.
 
-## Donate
+Found a bug? [Open an issue](https://github.com/kydno/KydnoChess/issues).
 
-If you wish to support the development of this GUI, you can do so [here](https://encroissant.org/support). All donations are greatly appreciated!
+Under the hood it's still a [Tauri](https://tauri.app) app: the Rust backend runs as a
+local server and the desktop window is turned off.
 
-## Contributing
+## Security
 
-For contributing to this project please refer to the [Contributing guide](./CONTRIBUTING.md).
+- The local server listens on `127.0.0.1` only. It rejects other hosts, other
+  origins and cross-site requests, and requires a custom header for anything
+  that changes state. Don't expose ports 1420 or 1422 to a network.
+- API keys for Explain why are kept in your browser's local storage, are sent
+  only to the provider they belong to, and are never part of this repo.
+- Requests to lichess and chess.com use the app's own User-Agent. Your browser's
+  identity isn't forwarded.
+
+## Versioning
+
+KydnoChess started at **v1.0.0**. Every commit bumps the patch version by one
+(1.0.0 → 1.0.1 → …): run `node scripts/bump-version.mjs` as part of each commit.
+See [CLAUDE.md](./CLAUDE.md) for details.
+
+## Credits
+
+Built on [En Croissant](https://www.encroissant.org) by Francisco Salgueiro and
+contributors. If you'd like to support the original project, you can do so
+[here](https://encroissant.org/support). Chess engines:
+[Leela Chess Zero](https://lczero.org) and [Maia](https://maiachess.com).
 
 ## License
 
-This software is licensed under GPL-3.0 License.
-Some bundled chess piece sets are distributed under separate licenses.
+GPL-3.0, like the project it's based on. Some bundled chess piece sets are
+distributed under separate licenses.

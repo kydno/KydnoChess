@@ -1,0 +1,88 @@
+import { atom } from "jotai";
+import { atomWithStorage } from "jotai/utils";
+import type { Score } from "@/bindings";
+import type { AnalysedBy } from "@/state/preAnalysis";
+import type { GameHeaders } from "@/utils/treeReducer";
+
+/**
+ * Games you've played or analysed in KydnoChess, shown under "Recent games" on
+ * the home screen and used for the Suggested panel. Separate from the recent
+ * *files* list (PGN files), which the home screen prunes by file existence.
+ *
+ * Each entry keeps its own copy of the moves and the mainline evaluations, so
+ * a game can be reopened (and its analysis resumed) after its tab is closed.
+ */
+export type RecentGame = {
+    /** "db:<database path>#<game id>" or "played:<game id>" */
+    key: string;
+    source: "database" | "played";
+    database?: string;
+    gameId?: number;
+    /** Mainline as a PGN (headers + moves, no variations). */
+    pgn: string;
+    /** Mainline SAN moves joined by spaces, to check a reopened game still matches. */
+    sanLine: string;
+    headers: GameHeaders;
+    lastOpened: number;
+    /** Mainline length in plies. */
+    totalMoves: number;
+    /** Mainline positions with an evaluation (from analysis / pre-analysis). */
+    scoredMoves: number;
+    /** Evaluation per mainline ply (index 0 = the starting position). */
+    scores: (Score | null)[];
+    /** Furthest mainline ply you've stepped to. */
+    furthestPly: number;
+    /** Engine and nodes that produced the saved evaluations, when known. */
+    analysedBy?: AnalysedBy | null;
+};
+
+const MAX_RECENT_GAMES = 40;
+
+export const recentGamesAtom = atomWithStorage<RecentGame[]>("recent-games", []);
+
+/** Board tab → recent-game key, for tabs whose game isn't a database game (played here). */
+export const tabRecentGameAtom = atomWithStorage<Record<string, string>>("recent-game-tabs", {});
+
+export const dbGameKey = (database: string, gameId: number) => `db:${database}#${gameId}`;
+
+/** Insert or update an entry (newest first), keeping the list bounded. */
+export const upsertRecentGameAtom = atom(
+    null,
+    (get, set, entry: Partial<RecentGame> & Pick<RecentGame, "key">) => {
+        const current = get(recentGamesAtom);
+        const existing = current.find((g) => g.key === entry.key);
+        const merged = { ...existing, ...entry } as RecentGame;
+        if (!merged.source || merged.pgn === undefined || !merged.headers) return;
+        const rest = current.filter((g) => g.key !== entry.key);
+        set(recentGamesAtom, [merged, ...rest].slice(0, MAX_RECENT_GAMES));
+    },
+);
+
+/** Update an entry in place without moving it to the top (progress updates). */
+export const patchRecentGameAtom = atom(
+    null,
+    (get, set, key: string, patch: Partial<RecentGame>) => {
+        const current = get(recentGamesAtom);
+        if (!current.some((g) => g.key === key)) return;
+        set(
+            recentGamesAtom,
+            current.map((g) => (g.key === key ? { ...g, ...patch } : g)),
+        );
+    },
+);
+
+export type AnalysisStatus = "new" | "partial" | "unreviewed" | "done";
+
+/**
+ * - new: nothing analysed or looked at yet
+ * - partial: some moves evaluated, not all
+ * - unreviewed: every move evaluated, but you haven't stepped through to the end
+ * - done: evaluated and reviewed to the last move
+ */
+export function analysisStatus(g: RecentGame): AnalysisStatus {
+    if (g.totalMoves === 0) return "new";
+    if (g.scoredMoves === 0 && g.furthestPly === 0) return "new";
+    if (g.scoredMoves < g.totalMoves) return "partial";
+    if (g.furthestPly < g.totalMoves) return "unreviewed";
+    return "done";
+}

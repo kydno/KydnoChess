@@ -66,6 +66,10 @@ export interface TreeStoreState extends TreeState {
     setResult: (payload: Outcome) => void;
     setShapes: (shapes: DrawShape[]) => void;
     setScore: (score: Score) => void;
+    /** Background pre-analysis: score a node by path without marking the game dirty. */
+    setScoreAt: (path: number[], score: Score) => void;
+    /** Removes the evaluation from every mainline position (for "Reanalyze"). */
+    clearMainlineScores: () => void;
 
     clearShapes: () => void;
 
@@ -473,6 +477,26 @@ export const createTreeStore = (id?: string, initialTree?: TreeState) => {
                 produce((state) => {
                     state.dirty = true;
                     setShapes(state, shapes);
+                }),
+            ),
+        clearMainlineScores: () =>
+            set(
+                produce((state) => {
+                    let node = state.root;
+                    node.score = null;
+                    while (node.children.length > 0) {
+                        node = node.children[0];
+                        node.score = null;
+                    }
+                }),
+            ),
+        setScoreAt: (path, score) =>
+            set(
+                produce((state) => {
+                    const node = getNodeAtPath(state.root, path);
+                    if (node) {
+                        node.score = score;
+                    }
                 }),
             ),
         setScore: (score) =>

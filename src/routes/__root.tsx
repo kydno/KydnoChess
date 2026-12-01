@@ -345,7 +345,7 @@ function RootLayout() {
             label: t("Menu.Help.OpenLogs"),
             id: "logs",
             action: async () => {
-              const path = await resolve(await appLogDir(), "en-croissant.log");
+              const path = await resolve(await appLogDir(), "kydnochess.log");
               notifications.show({
                 title: "Logs",
                 message: `Opened logs in ${path}`,

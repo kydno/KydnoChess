@@ -1,5 +1,18 @@
 import type { DrawBrushes, DrawShape } from "@lichess-org/chessground/draw";
-import { ActionIcon, Box, Center, Group, Text, useMantineTheme } from "@mantine/core";
+import type { Score } from "@/bindings";
+import { preAnalysisRunningFamily } from "@/state/preAnalysis";
+import { useOpenPlayerInDatabase } from "@/components/databases/useOpenPlayerInDatabase";
+import { classifyAt } from "@/utils/review";
+import {
+  ActionIcon,
+  Box,
+  Center,
+  Group,
+  Loader,
+  Skeleton,
+  Text,
+  useMantineTheme,
+} from "@mantine/core";
 import { useElementSize } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { IconChevronRight } from "@tabler/icons-react";
@@ -26,7 +39,10 @@ import { Chessground, type ChessgroundRef } from "@/chessground/Chessground";
 import {
   autoPromoteAtom,
   bestMovesFamily,
+  activeTabAtom,
+  tabsAtom,
   currentEvalOpenAtom,
+  enabledEngineIdsAtom,
   currentShowCommentsAtom,
   currentTabAtom,
   deckAtomFamily,
@@ -59,6 +75,7 @@ import FideInfo from "../databases/FideInfo";
 import { updateCardPerformance } from "../files/opening";
 import { arrowColors } from "../panels/analysis/BestMoves";
 import AnnotationHint from "./AnnotationHint";
+import ReviewHint from "./ReviewHint";
 import { BoardBar } from "./BoardBar";
 import Clock from "./Clock";
 import EvalBar from "./EvalBar";
@@ -83,6 +100,14 @@ interface ChessboardProps {
   onMove?: (uci: string) => void;
   cgRef?: React.Ref<ChessgroundRef>;
   enablePremoves?: boolean;
+  extraShapes?: DrawShape[];
+  /**
+   * Play mode: "hidden" removes the eval column; a Score (or null while the
+   * engine is starting) shows a bar for that score instead of the tree's.
+   */
+  gameEval?: "hidden" | Score | null;
+  /** The shown game eval is for an earlier move; the engine is catching up. */
+  gameEvalStale?: boolean;
 }
 
 function Board({
@@ -98,6 +123,9 @@ function Board({
   onMove,
   cgRef,
   enablePremoves = false,
+  extraShapes,
+  gameEval,
+  gameEvalStale,
 }: ChessboardProps) {
   const { t } = useTranslation();
 
@@ -106,6 +134,13 @@ function Board({
   const store = useContext(TreeStateContext)!;
 
   const root = useStore(store, (s) => s.root);
+  const position = useStore(store, (s) => s.position);
+  // Game Review class of the move just played (analysis only — not live games or practice).
+  const reviewClass = useMemo(() => {
+    if (gameEval !== undefined || practicing) return null;
+    // Any move in the tree, so side lines get rated too once both evals exist.
+    return classifyAt(root, position);
+  }, [root, position, gameEval, practicing]);
   const rootFen = useStore(store, (s) => s.root.fen);
   const moves = useStore(
     store,
@@ -132,6 +167,21 @@ function Board({
   const [pos, error] = positionFromFen(currentNode.fen);
   const [whiteFideOpen, setWhiteFideOpen] = useState(false);
   const [blackFideOpen, setBlackFideOpen] = useState(false);
+
+  // A game opened from a database: clicking a player's name opens that player
+  // in the database (Players → Overview, with your games against them)
+  // instead of the FIDE profile.
+  const boardTabs = useAtomValue(tabsAtom);
+  const boardTabId = useAtomValue(activeTabAtom);
+  const gameOrigin = boardTabs.find((tab) => tab.value === boardTabId)?.gameOrigin;
+  const openPlayerInDatabase = useOpenPlayerInDatabase();
+  async function openPlayer(color: "white" | "black") {
+    const name = color === "white" ? headers.white : headers.black;
+    // Database games open your games against that player; others show FIDE info.
+    if (gameOrigin?.kind === "database" && name && (await openPlayerInDatabase(name))) return;
+    if (color === "white") setWhiteFideOpen(true);
+    else setBlackFideOpen(true);
+  }
 
   const moveInput = useAtomValue(moveInputAtom);
   const showDests = useAtomValue(showDestsAtom);
@@ -166,6 +216,10 @@ function Board({
   const currentTab = useAtomValue(currentTabAtom);
   const tabFile = getTabFile(currentTab);
   const [evalOpen, setEvalOpen] = useAtom(currentEvalOpenAtom);
+  const activeTabId = useAtomValue(activeTabAtom);
+  const preAnalysing = useAtomValue(preAnalysisRunningFamily(activeTabId ?? ""));
+  const enginesRunning = useAtomValue(enabledEngineIdsAtom).length > 0;
+  const evalWorking = preAnalysing || enginesRunning;
 
   const [deck, setDeck] = useAtom(
     deckAtomFamily({
@@ -315,6 +369,10 @@ function Board({
     }
   }
 
+  if (extraShapes && extraShapes.length > 0) {
+    shapes = shapes.concat(extraShapes);
+  }
+
   const awaitingMove = practicing && practiceState.phase === "waiting";
   if (!awaitingMove && currentNode.shapes.length > 0) {
     shapes = shapes.concat(currentNode.shapes);
@@ -402,13 +460,7 @@ function Board({
           <BoardBar
             name={topPlayer}
             rating={orientation === "white" ? headers.black_elo : headers.white_elo}
-            onNameClick={() => {
-              if (orientation === "white") {
-                setBlackFideOpen(true);
-              } else {
-                setWhiteFideOpen(true);
-              }
-            }}
+            onNameClick={() => void openPlayer(orientation === "white" ? "black" : "white")}
             height={BAR_HEIGHT}
           >
             <ShowMaterial
@@ -448,28 +500,69 @@ function Board({
                   </Box>
                 </Box>
               )}
-            <Box
-              h="100%"
-              style={{
-                width: 25,
-              }}
-            >
-              {!evalOpen && (
-                <Center h="100%" w="100%">
-                  <ActionIcon
-                    size="1rem"
-                    onClick={() => setEvalOpen(true)}
-                    onContextMenu={(e) => {
-                      setEvalOpen(true);
-                      e.preventDefault();
-                    }}
-                  >
-                    <IconChevronRight />
-                  </ActionIcon>
-                </Center>
+            {reviewClass &&
+              currentNode.move &&
+              square !== undefined &&
+              !(showComments && currentNode.annotations.length > 0) && (
+                <Box pl="2.5rem" w="100%" h="100%" pos="absolute" style={{ pointerEvents: "none" }}>
+                  <Box pos="relative" w="100%" h="100%">
+                    <ReviewHint orientation={orientation} square={square} cls={reviewClass} />
+                  </Box>
+                </Box>
               )}
-              {evalOpen && <EvalBar score={currentNode.score || null} orientation={orientation} />}
-            </Box>
+            {gameEval !== undefined && gameEval !== "hidden" && (
+              <Box h="100%" pos="relative" style={{ width: 25 }}>
+                {gameEval === null ? (
+                  // Engine still loading its first evaluation.
+                  <Skeleton h="100%" w="100%" radius="sm" />
+                ) : (
+                  <EvalBar score={gameEval} orientation={orientation} />
+                )}
+                {gameEval !== null && gameEvalStale && (
+                  // Score is from an earlier move; the engine is on the latest one.
+                  <Center
+                    pos="absolute"
+                    bottom={22}
+                    left={0}
+                    w="100%"
+                    style={{ pointerEvents: "none" }}
+                  >
+                    <Loader size={14} color="gray" />
+                  </Center>
+                )}
+              </Box>
+            )}
+            {gameEval === undefined && (
+              <Box
+                h="100%"
+                style={{
+                  width: 25,
+                }}
+              >
+                {!evalOpen && (
+                  <Center h="100%" w="100%">
+                    <ActionIcon
+                      size="1rem"
+                      onClick={() => setEvalOpen(true)}
+                      onContextMenu={(e) => {
+                        setEvalOpen(true);
+                        e.preventDefault();
+                      }}
+                    >
+                      <IconChevronRight />
+                    </ActionIcon>
+                  </Center>
+                )}
+                {evalOpen &&
+                  (currentNode.score ? (
+                    <EvalBar score={currentNode.score} orientation={orientation} />
+                  ) : (
+                    // No score for this move yet: pulses while an engine or the
+                    // background pre-analysis is working, otherwise a static placeholder.
+                    <Skeleton h="100%" w="100%" radius="sm" animate={evalWorking} />
+                  ))}
+              </Box>
+            )}
             <Box
               style={
                 isBasicAnnotation(visualAnnotation)
@@ -608,13 +701,7 @@ function Board({
           <BoardBar
             name={bottomPlayer}
             rating={orientation === "white" ? headers.white_elo : headers.black_elo}
-            onNameClick={() => {
-              if (orientation === "white") {
-                setWhiteFideOpen(true);
-              } else {
-                setBlackFideOpen(true);
-              }
-            }}
+            onNameClick={() => void openPlayer(orientation === "white" ? "white" : "black")}
             height={BAR_HEIGHT}
           >
             {error && (

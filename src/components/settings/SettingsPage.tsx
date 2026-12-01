@@ -1,6 +1,7 @@
 import {
   ActionIcon,
   Card,
+  Collapse,
   Group,
   ScrollArea,
   Select,
@@ -17,6 +18,7 @@ import {
   IconBook,
   IconBrush,
   IconChess,
+  IconCpu,
   IconFlag,
   IconFolder,
   IconKeyboard,
@@ -28,7 +30,7 @@ import {
 } from "@tabler/icons-react";
 import { useLoaderData } from "@tanstack/react-router";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import { RESET } from "jotai/utils";
 import posthog from "posthog-js";
 import { useMemo, useRef, useState } from "react";
@@ -75,6 +77,9 @@ import RepertoireMinGamesSetting from "./RepertoireMinGamesSetting";
 import classes from "./SettingsPage.module.css";
 import SettingsSwitch from "./SettingsSwitch";
 import SoundSelect from "./SoundSelect";
+import EngineDefaultControl from "./EngineDefaultControl";
+import { LlmEffortControl, LlmKeyControl, LlmModelControl } from "./LlmSettingsControl";
+import { detectProvider, llmSettingsAtom } from "@/state/llm";
 import ThemeButton from "./ThemeButton";
 import VolumeSlider from "./VolumeSlider";
 
@@ -87,6 +92,7 @@ type SettingCategory =
   | "keybinds"
   | "directories"
   | "repertoire"
+  | "engineDefaults"
   | "privacy";
 
 interface SettingItem {
@@ -96,6 +102,22 @@ interface SettingItem {
   description: string;
   keywords?: string[];
   render: () => React.ReactNode;
+  /** When set, the row slides in/out (Collapse) as this changes. */
+  visible?: boolean;
+}
+
+function AnimatedSettingRow({ setting }: { setting: SettingItem }) {
+  const row = (
+    <SettingRow title={setting.title} description={setting.description}>
+      {setting.render()}
+    </SettingRow>
+  );
+  if (setting.visible === undefined) return row;
+  return (
+    <Collapse expanded={setting.visible} transitionDuration={260} transitionTimingFunction="ease">
+      {row}
+    </Collapse>
+  );
 }
 
 function SettingRow({
@@ -185,6 +207,10 @@ export default function Page() {
   const [materialDisplay, setMaterialDisplay] = useAtom(materialDisplayAtom);
   const [defaultPanelTab, setDefaultPanelTab] = useAtom(defaultPanelTabAtom);
   const [practiceAutoDifficulty, setPracticeAutoDifficulty] = useAtom(practiceAutoDifficultyAtom);
+
+  const llm = useAtomValue(llmSettingsAtom);
+  const llmHasKey = detectProvider(llm.apiKey) !== null;
+  const llmHasModel = !!llm.model;
 
   const settings: SettingItem[] = useMemo(
     () => [
@@ -672,6 +698,69 @@ export default function Page() {
           />
         ),
       },
+      // Engine defaults
+      {
+        id: "default-hint-engine",
+        category: "engineDefaults",
+        title: "Default hint engine",
+        description: "Suggests a move when you press Hint while playing against an engine.",
+        keywords: ["engine", "hint", "nodes", "default"],
+        render: () => <EngineDefaultControl role="hint" />,
+      },
+      {
+        id: "default-opponent-engine",
+        category: "engineDefaults",
+        title: "Default opponent engine",
+        description: "Pre-selected when you choose an engine opponent in Play Chess.",
+        keywords: ["engine", "opponent", "play", "bot", "nodes", "default"],
+        render: () => <EngineDefaultControl role="opponent" />,
+      },
+      {
+        id: "default-analysis-engine",
+        category: "engineDefaults",
+        title: "Default analysis engine",
+        description:
+          "Starts automatically in new analysis boards, and analyses every move of an opened game in the background for the eval bar, graph and Game Review.",
+        keywords: ["engine", "analysis", "eval", "nodes", "default"],
+        render: () => <EngineDefaultControl role="analysis" />,
+      },
+      {
+        id: "default-eval-bar-engine",
+        category: "engineDefaults",
+        title: "Default eval bar engine",
+        description:
+          "Evaluates each position for the eval bar while you play a game (turn it on under Play Chess → Eval bar). In analysis boards the eval bar shows the analysis engine's evaluation.",
+        keywords: ["engine", "eval", "evaluation", "bar", "game", "play", "nodes", "default"],
+        render: () => <EngineDefaultControl role="evalBar" />,
+      },
+      // AI explanations ("Explain why" in the Game Review)
+      {
+        id: "llm-api-key",
+        category: "engineDefaults",
+        title: "AI explanations: API key",
+        description:
+          "OpenAI, Anthropic or OpenRouter key for Explain why. Kept in this browser and sent only to that provider.",
+        keywords: ["llm", "ai", "api key", "openai", "anthropic", "openrouter", "explain"],
+        render: () => <LlmKeyControl />,
+      },
+      {
+        id: "llm-model",
+        category: "engineDefaults",
+        title: "AI explanations: model",
+        description: "Models available to your key, newest first.",
+        keywords: ["llm", "ai", "model", "gpt", "claude", "explain"],
+        render: () => <LlmModelControl />,
+        visible: llmHasKey,
+      },
+      {
+        id: "llm-effort",
+        category: "engineDefaults",
+        title: "AI explanations: effort",
+        description: "How hard the model thinks before answering. Higher is slower and costs more.",
+        keywords: ["llm", "ai", "effort", "reasoning", "thinking"],
+        render: () => <LlmEffortControl />,
+        visible: llmHasKey && llmHasModel,
+      },
       // Privacy settings
       {
         id: "telemetry",
@@ -685,6 +774,8 @@ export default function Page() {
     [
       t,
       i18n,
+      llmHasKey,
+      llmHasModel,
       moveNotationType,
       moveMethod,
       pieceAnimation,
@@ -759,6 +850,12 @@ export default function Page() {
         description: t("Settings.Repertoire.Desc"),
         icon: <IconBook size="1rem" />,
       },
+      engineDefaults: {
+        title: "Engine Defaults",
+        description:
+          "Which engine to use for hints, opponents, analysis and the eval bar, and how many nodes each searches",
+        icon: <IconCpu size="1rem" />,
+      },
       privacy: {
         title: t("Settings.Privacy"),
         description: t("Settings.Privacy.Desc"),
@@ -817,9 +914,7 @@ export default function Page() {
               </Text>
             </Group>
             {categorySettings.map((setting) => (
-              <SettingRow key={setting.id} title={setting.title} description={setting.description}>
-                {setting.render()}
-              </SettingRow>
+              <AnimatedSettingRow key={setting.id} setting={setting} />
             ))}
           </div>
         ))}
@@ -830,9 +925,7 @@ export default function Page() {
   const renderCategorySettings = (category: SettingCategory) => {
     const categorySettings = settings.filter((s) => s.category === category);
     return categorySettings.map((setting) => (
-      <SettingRow key={setting.id} title={setting.title} description={setting.description}>
-        {setting.render()}
-      </SettingRow>
+      <AnimatedSettingRow key={setting.id} setting={setting} />
     ));
   };
 
@@ -861,7 +954,7 @@ export default function Page() {
         <ScrollArea flex={1} px="md">
           {renderSearchResults()}
           <Text size="xs" c="dimmed" ta="right" py="md">
-            En Croissant v{version}
+            KydnoChess v{version}
           </Text>
         </ScrollArea>
       ) : (
@@ -900,6 +993,9 @@ export default function Page() {
             </Tabs.Tab>
             <Tabs.Tab value="repertoire" leftSection={<IconBook size="1rem" />}>
               {t("Settings.Repertoire")}
+            </Tabs.Tab>
+            <Tabs.Tab value="engineDefaults" leftSection={<IconCpu size="1rem" />}>
+              Engine Defaults
             </Tabs.Tab>
             <Tabs.Tab value="privacy" leftSection={<IconShield size="1rem" />}>
               {t("Settings.Privacy")}
@@ -1018,6 +1114,17 @@ export default function Page() {
                   {renderCategorySettings("repertoire")}
                 </Tabs.Panel>
 
+                <Tabs.Panel value="engineDefaults">
+                  <Text size="lg" fw={500} className={classes.title}>
+                    Engine Defaults
+                  </Text>
+                  <Text size="xs" c="dimmed" mt={3} mb="lg">
+                    Which engine to use for hints, opponents, analysis and the eval bar, and how many nodes each
+                    searches
+                  </Text>
+                  {renderCategorySettings("engineDefaults")}
+                </Tabs.Panel>
+
                 <Tabs.Panel value="privacy">
                   <Text size="lg" fw={500} className={classes.title}>
                     {t("Settings.Privacy")}
@@ -1030,7 +1137,7 @@ export default function Page() {
               </Card>
             </ScrollArea>
             <Text size="xs" c="dimmed" ta="right">
-              En Croissant v{version}
+              KydnoChess v{version}
             </Text>
           </Stack>
         </Tabs>

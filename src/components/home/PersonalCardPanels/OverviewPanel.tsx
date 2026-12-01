@@ -14,6 +14,7 @@ import {
 import type { NameType, ValueType } from "recharts/types/component/DefaultTooltipContent";
 import type { PlayerGameInfo, StatsData } from "@/bindings";
 import { getTimeControl } from "@/utils/timeControl";
+import PlayerGameHistory from "./PlayerGameHistory";
 import ResultsChart from "./ResultsChart";
 import TimeControlSelector from "./TimeControlSelector";
 import WebsiteAccountSelector from "./WebsiteAccountSelector";
@@ -26,26 +27,24 @@ function fillMissingMonths(data: ActivityData[]): ActivityData[] {
 
   data = [...data].sort((a, b) => a.name.localeCompare(b.name));
 
+  // Plain year/month arithmetic. (Going through Date + timezone offsets shifted
+  // every label back a month west of UTC, dropping the latest month's games.)
+  const [startYear, startMonth] = data[0].name.split("-").map(Number);
+  const [endYear, endMonth] = data[data.length - 1].name.split("-").map(Number);
   const monthStrings: string[] = [];
-  const startDate = new Date(`${data[0].name}-01`);
-  const endDate = new Date(`${data[data.length - 1].name}-01`);
-
-  const timezoneOffset = new Date().getTimezoneOffset() * 60 * 1000; // milliseconds
-  const currDate = new Date(startDate);
-  while (currDate <= endDate) {
-    const localCurrDate = new Date(currDate.getTime() - timezoneOffset);
-    const monthString = localCurrDate.toISOString().slice(0, 7);
-    monthStrings.push(monthString);
-    currDate.setMonth(currDate.getMonth() + 1);
+  for (let y = startYear, m = startMonth; y < endYear || (y === endYear && m <= endMonth);) {
+    monthStrings.push(`${y}-${String(m).padStart(2, "0")}`);
+    m++;
+    if (m > 12) {
+      m = 1;
+      y++;
+    }
   }
 
   const dataMap = new Map(data.map((item) => [item.name, item]));
-  const filledData = monthStrings.map((month) => {
-    const item = dataMap.get(month);
-    return item ?? { name: month, count: 0, won: 0, draw: 0, lost: 0 };
-  });
-
-  return filledData;
+  return monthStrings.map(
+    (month) => dataMap.get(month) ?? { name: month, count: 0, won: 0, draw: 0, lost: 0 },
+  );
 }
 
 function mergeYears(data: ActivityData[]): ActivityData[] {
@@ -66,7 +65,7 @@ function mergeYears(data: ActivityData[]): ActivityData[] {
   return Object.values(yearCounts);
 }
 
-function extractGameStats(games: StatsData[]) {
+export function extractGameStats(games: StatsData[]) {
   const total = games.length;
   const won = games.filter((d) => d.result === "Won").length;
   const draw = games.filter((d) => d.result === "Drawn").length;
@@ -97,15 +96,21 @@ function OverviewPanel({
   playerName,
   info,
   isDatabase,
+  externalTimeControl,
+  onTimeControlChange,
 }: {
   playerName: string;
   info: PlayerGameInfo;
   isDatabase?: boolean;
+  /** Database view: the time control is owned by the card (it also filters the header stats). */
+  externalTimeControl?: string | null;
+  onTimeControlChange?: (value: string | null) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [website, setWebsite] = useState<string | null>("All websites");
   const [account, setAccount] = useState<string | null>("All accounts");
-  const [timeControl, setTimeControl] = useState<string | null>(null);
+  const [ownTimeControl, setTimeControl] = useState<string | null>(null);
+  const timeControl = isDatabase ? (externalTimeControl ?? null) : ownTimeControl;
 
   const games =
     info?.site_stats_data
@@ -132,76 +137,95 @@ function OverviewPanel({
           />
         </Group>
       )}
-      <Group justify="space-between" gap="sm">
-        <Text fw={500} size="sm">
-          {t("Home.Personal.GameCount", {
-            count: total,
-            formattedCount: total.toLocaleString(i18n.resolvedLanguage),
-          })}
-        </Text>
-        <Group gap="xs">
-          <Text c="dimmed" size="sm">
-            {t("Board.Database.TimeControl")}
-          </Text>
-          <Box w={150}>
-            <TimeControlSelector
-              website={website}
-              onTimeControlChange={setTimeControl}
-              allowAll={true}
-              showLabel={false}
-            />
-          </Box>
-        </Group>
-      </Group>
-
-      {total > 0 && (
+      {isDatabase && (
         <>
-          <Stack gap="xs">
-            <Text c="dimmed" size="xs">
-              {t("Board.Practice.Build.Results")}
-            </Text>
-            <ResultsChart won={won} draw={draw} lost={lost} size="1rem" />
-            <div className={classes.overviewLegend}>
-              {[
-                {
-                  label: t("Home.Personal.Wins"),
-                  count: won,
-                  color: "var(--mantine-color-teal-5)",
-                },
-                {
-                  label: t("Home.Personal.Draws"),
-                  count: draw,
-                  color: "var(--mantine-color-gray-6)",
-                },
-                {
-                  label: t("Home.Personal.Losses"),
-                  count: lost,
-                  color: "var(--mantine-color-red-4)",
-                },
-              ].map((result) => (
-                <Group key={result.label} gap={6} wrap="nowrap">
-                  <span className={classes.dot} style={{ background: result.color }} />
-                  <Text size="sm" c="dimmed">
-                    {result.label}
-                  </Text>
-                  <Text size="sm" fw={500}>
-                    {result.count.toLocaleString(i18n.resolvedLanguage)}
-                  </Text>
-                  <Text size="sm" c="dimmed">
-                    {((result.count / total) * 100).toFixed(0)}%
-                  </Text>
-                </Group>
-              ))}
-            </div>
-          </Stack>
-          <Divider />
-          <DateChart key={playerName} dataPerMonth={dataPerMonth} />
+          <PlayerGameHistory
+            opponent={playerName}
+            timeControl={timeControl}
+            onTimeControlChange={onTimeControlChange}
+          />
+          {total > 0 && (
+            <>
+              <Divider />
+              <DateChart key={playerName} dataPerMonth={dataPerMonth} />
+            </>
+          )}
         </>
       )}
-      {total === 0 && (
-        <Text c="dimmed" size="sm" py="lg" ta="center">
-          {t("Home.Personal.NoGames")}
-        </Text>
+      {!isDatabase && (
+        <>
+          <Group justify="space-between" gap="sm">
+            <Text fw={500} size="sm">
+              {t("Home.Personal.GameCount", {
+                count: total,
+                formattedCount: total.toLocaleString(i18n.resolvedLanguage),
+              })}
+            </Text>
+            <Group gap="xs">
+              <Text c="dimmed" size="sm">
+                {t("Board.Database.TimeControl")}
+              </Text>
+              <Box w={150}>
+                <TimeControlSelector
+                  website={website}
+                  onTimeControlChange={setTimeControl}
+                  allowAll={true}
+                  showLabel={false}
+                />
+              </Box>
+            </Group>
+          </Group>
+
+          {total > 0 && (
+            <>
+              <Stack gap="xs">
+                <Text c="dimmed" size="xs">
+                  {t("Board.Practice.Build.Results")}
+                </Text>
+                <ResultsChart won={won} draw={draw} lost={lost} size="1rem" />
+                <div className={classes.overviewLegend}>
+                  {[
+                    {
+                      label: t("Home.Personal.Wins"),
+                      count: won,
+                      color: "var(--mantine-color-teal-5)",
+                    },
+                    {
+                      label: t("Home.Personal.Draws"),
+                      count: draw,
+                      color: "var(--mantine-color-gray-6)",
+                    },
+                    {
+                      label: t("Home.Personal.Losses"),
+                      count: lost,
+                      color: "var(--mantine-color-red-4)",
+                    },
+                  ].map((result) => (
+                    <Group key={result.label} gap={6} wrap="nowrap">
+                      <span className={classes.dot} style={{ background: result.color }} />
+                      <Text size="sm" c="dimmed">
+                        {result.label}
+                      </Text>
+                      <Text size="sm" fw={500}>
+                        {result.count.toLocaleString(i18n.resolvedLanguage)}
+                      </Text>
+                      <Text size="sm" c="dimmed">
+                        {((result.count / total) * 100).toFixed(0)}%
+                      </Text>
+                    </Group>
+                  ))}
+                </div>
+              </Stack>
+              <Divider />
+              <DateChart key={playerName} dataPerMonth={dataPerMonth} />
+            </>
+          )}
+          {total === 0 && (
+            <Text c="dimmed" size="sm" py="lg" ta="center">
+              {t("Home.Personal.NoGames")}
+            </Text>
+          )}
+        </>
       )}
     </Stack>
   );

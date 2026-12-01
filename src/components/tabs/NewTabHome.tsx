@@ -11,7 +11,7 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
-import { useAtom, useSetAtom, useStore } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { useCallback, useEffect, useState } from "react";
 import {
   activeTabAtom,
@@ -25,7 +25,10 @@ import {
 import type { Tab } from "@/utils/tabs";
 import { createTab } from "@/utils/tabs";
 import { unwrap } from "@/utils/unwrap";
+import { recentGamesAtom } from "@/state/recentGames";
+import { openRecentGame } from "@/utils/recentGames";
 import CreateRepertoireModal from "./CreateRepertoireModal";
+import { RecentGameRow } from "./RecentGameRow";
 import ImportModal from "./ImportModal";
 import classes from "./NewTabHome.module.css";
 import {
@@ -113,6 +116,12 @@ export default function NewTabHome({ id }: { id: string }) {
   const setActiveTab = useSetAtom(activeTabAtom);
 
   const [recentFiles, setRecentFiles] = useAtom(recentFilesAtom);
+  const recentGames = useAtomValue(recentGamesAtom);
+  // Recent games: PGN files plus games analysed from a database or played here, newest first.
+  const recentItems = [
+    ...recentFiles.map((file) => ({ kind: "file" as const, file, at: file.lastOpened })),
+    ...recentGames.map((game) => ({ kind: "game" as const, game, at: game.lastOpened })),
+  ].sort((a, b) => b.at - a.at);
   const store = useStore();
   const navigate = useNavigate();
 
@@ -278,7 +287,7 @@ export default function NewTabHome({ id }: { id: string }) {
           <Text fw={600} size="lg" mb="xs">
             {t("Home.RecentFiles.Title")}
           </Text>
-          {recentFiles.length === 0 ? (
+          {recentItems.length === 0 ? (
             <Stack align="center" justify="center" h={200} gap="xs">
               <IconClock size={48} style={{ opacity: 0.3 }} />
               <Text c="dimmed">{t("Home.RecentFiles.NoRecentFiles")}</Text>
@@ -286,9 +295,20 @@ export default function NewTabHome({ id }: { id: string }) {
           ) : (
             <ScrollArea.Autosize mah={300}>
               <Stack gap={2}>
-                {recentFiles.map((file) => (
-                  <RecentFileRow key={file.path} file={file} onOpen={openRecentFile} />
-                ))}
+                {recentItems.map((item) =>
+                  item.kind === "file" ? (
+                    <RecentFileRow key={item.file.path} file={item.file} onOpen={openRecentFile} />
+                  ) : (
+                    <RecentGameRow
+                      key={item.game.key}
+                      game={item.game}
+                      onOpen={() => {
+                        void openRecentGame(store, item.game, id);
+                        navigate({ to: "/" });
+                      }}
+                    />
+                  ),
+                )}
               </Stack>
             </ScrollArea.Autosize>
           )}

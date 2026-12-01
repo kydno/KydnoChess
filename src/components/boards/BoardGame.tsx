@@ -12,25 +12,24 @@ import {
   SegmentedControl,
   Stack,
   Text,
+  Tooltip,
 } from "@mantine/core";
 import { useToggle } from "@mantine/hooks";
-import {
-  IconArrowsExchange,
-  IconFileText,
-  IconPlus,
-  IconX,
-  IconZoomCheck,
-} from "@tabler/icons-react";
+import type { DrawShape } from "@lichess-org/chessground/draw";
+import { IconArrowsExchange, IconBulb, IconPlus, IconX, IconZoomCheck } from "@tabler/icons-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import type { Piece } from "chessops";
-import { makeUci, parseUci } from "chessops";
+import { makeSquare, makeUci, parseUci } from "chessops";
+import equal from "fast-deep-equal";
 import { INITIAL_FEN } from "chessops/fen";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useStore as useJotaiStore } from "jotai";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { match } from "ts-pattern";
 import { useStore } from "zustand";
-import type { Outcome } from "@/bindings";
+import type { Outcome, Score } from "@/bindings";
+import { recentGamesAtom, tabRecentGameAtom, upsertRecentGameAtom } from "@/state/recentGames";
+import { mainlineNodes, snapshotGame } from "@/utils/recentGames";
 import {
   commands,
   type EngineLog,
@@ -46,7 +45,9 @@ import {
   currentGameIdAtom,
   currentGameStateAtom,
   currentPlayersAtom,
+  enginesAtom,
   gameInputColorAtom,
+  gameEvalBarAtom,
   gameOpeningBookEnabledAtom,
   gameOpeningBookMaxPlyAtom,
   gameOpeningBookPathAtom,
@@ -55,7 +56,9 @@ import {
   gameSameTimeControlAtom,
   tabsAtom,
 } from "@/state/atoms";
+import { engineDefaultsAtom } from "@/state/engineDefaults";
 import { positionFromFen } from "@/utils/chessops";
+import type { LocalEngine } from "@/utils/engines";
 import type { GameHeaders } from "@/utils/treeReducer";
 import { unwrap } from "@/utils/unwrap";
 import EngineLogsView from "../common/EngineLogsView";
@@ -154,6 +157,65 @@ function BoardGame() {
 
   const isHumanVsHuman = players.white.type === "human" && players.black.type === "human";
 
+  // ---- Hint (Settings → Engine Defaults → Default hint engine) ----
+  const hintDefault = useAtomValue(engineDefaultsAtom).hint;
+  const allEngines = useAtomValue(enginesAtom);
+  const hintEngine = (allEngines ?? []).find(
+    (e): e is LocalEngine => e.type === "local" && e.id === hintDefault.engineId,
+  );
+  const hintTab = `${activeTab}-hint`;
+  const hintRequestRef = useRef<{ fen: string; moves: string[] } | null>(null);
+  const [hint, setHint] = useState<{ key: string; uci: string } | null>(null);
+  const [hintLoading, setHintLoading] = useState(false);
+  // ---- Live eval bar (Play setup toggle; Settings → Engine Defaults → eval bar engine) ----
+  const [showEvalBar, setShowEvalBar] = useAtom(gameEvalBarAtom);
+  // Eval bar during games: Settings → Engine Defaults → Default eval bar engine.
+  const evalBarDefault = useAtomValue(engineDefaultsAtom).evalBar;
+  const evalEngine = (allEngines ?? []).find(
+    (e): e is LocalEngine => e.type === "local" && e.id === evalBarDefault.engineId,
+  );
+  const evalTab = `${activeTab}-evalbar`;
+  const evalRequestRef = useRef<{ fen: string; moves: string[] } | null>(null);
+  const [evalScore, setEvalScore] = useState<Score | null>(null);
+  // Which position (moves played) the shown score belongs to.
+  const [evalScoreMoves, setEvalScoreMoves] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unlisten = events.bestMovesPayload.listen(({ payload }) => {
+      const req = evalRequestRef.current;
+      if (payload.tab !== evalTab || !req) return;
+      if (payload.fen !== req.fen || !equal(payload.moves, req.moves)) return;
+      const score = payload.bestLines[0]?.score;
+      if (score) {
+        setEvalScore(score as Score);
+        setEvalScoreMoves(req.moves.join(","));
+      }
+    });
+    return () => {
+      unlisten.then((f) => f());
+      void commands.killEngines(evalTab);
+    };
+  }, [evalTab]);
+
+  // Hints used this game per color, checked against each human's hint allowance.
+  const [hintsUsed, setHintsUsed] = useState({ white: 0, black: 0 });
+
+  useEffect(() => {
+    const unlisten = events.bestMovesPayload.listen(({ payload }) => {
+      const req = hintRequestRef.current;
+      if (payload.tab !== hintTab || !req || payload.progress < 100) return;
+      if (payload.fen !== req.fen || !equal(payload.moves, req.moves)) return;
+      const uci = payload.bestLines[0]?.uciMoves[0];
+      if (uci) setHint({ key: `${req.fen}|${req.moves.join(",")}`, uci });
+      setHintLoading(false);
+      hintRequestRef.current = null;
+    });
+    return () => {
+      unlisten.then((f) => f());
+      void commands.killEngines(hintTab);
+    };
+  }, [hintTab]);
+
   const fetchEngineLogs = useCallback(async () => {
     if (!gameId || !hasEngine) return;
     let color = logsColor;
@@ -226,6 +288,28 @@ function BoardGame() {
     [root, setFen, appendMove],
   );
 
+  // A finished game goes into Home → Recent games (and stays linked to this tab,
+  // so analysing it afterwards updates the same entry).
+  const jotai = useJotaiStore();
+  useEffect(() => {
+    if (gameState !== "gameOver" || !gameId || !activeTab) return;
+    const { root, headers } = store.getState();
+    if (root.children.length === 0) return;
+    const key = `played:${gameId}`;
+    const existing = jotai.get(recentGamesAtom).find((g) => g.key === key);
+    jotai.set(upsertRecentGameAtom, {
+      key,
+      source: "played",
+      ...snapshotGame(root, headers),
+      sanLine: mainlineNodes(root)
+        .map((n) => n.san ?? "")
+        .join(" "),
+      furthestPly: existing?.furthestPly ?? 0,
+      lastOpened: Date.now(),
+    });
+    jotai.set(tabRecentGameAtom, (m) => ({ ...m, [activeTab]: key }));
+  }, [gameState, gameId, activeTab, store, jotai]);
+
   function changeToAnalysisMode() {
     setTabs((prev) =>
       prev.map((tab) => (tab.value === activeTab ? { ...tab, type: "analysis" } : tab)),
@@ -266,7 +350,8 @@ function BoardGame() {
           name: s.name,
           value: s.value?.toString() ?? "",
         })),
-      go: settings.timeControl ? null : settings.go,
+      // With a clock the engine manages its own time, but a node budget still caps it.
+      go: settings.timeControl ? (settings.go?.t === "Nodes" ? settings.go : null) : settings.go,
     };
   }
 
@@ -280,6 +365,34 @@ function BoardGame() {
       }
     }
     return moves;
+  }
+
+  async function requestHint() {
+    if (!hintEngine) return;
+    const moves = getTreeMoves();
+    hintRequestRef.current = { fen: root.fen, moves };
+    setHint(null);
+    setHintLoading(true);
+    const extraOptions = (hintEngine.settings ?? [])
+      .filter((s) => s.name !== "MultiPV")
+      .map((s) => ({ name: s.name, value: s.value?.toString() ?? "" }));
+    extraOptions.push({ name: "MultiPV", value: "1" });
+    // Like the analysis panel, the first call stays pending while the engine
+    // process lives; results arrive as best-moves events.
+    commands
+      .getBestMoves(
+        hintEngine.id,
+        hintEngine.path,
+        hintTab,
+        { t: "Nodes", c: hintDefault.nodes },
+        { fen: root.fen, moves, extraOptions },
+      )
+      .then((r) => {
+        if (r.status === "error") {
+          console.error("Hint failed:", r.error);
+          setHintLoading(false);
+        }
+      });
   }
 
   async function startGame() {
@@ -327,6 +440,9 @@ function BoardGame() {
       setBlackTime(state.blackTime !== null ? Number(state.blackTime) : null);
 
       setGameState("playing");
+      setHintsUsed({ white: 0, black: 0 });
+      setHint(null);
+      setEvalScore(null);
 
       setFen(state.initialFen);
       for (const move of mapBackendMoves(state.moves)) {
@@ -369,7 +485,7 @@ function BoardGame() {
         white: state.whitePlayer,
         black: state.blackPlayer,
         event: eventStr,
-        site: "En Croissant",
+        site: "KydnoChess",
         date: dateStr,
         time: timeStr,
         time_control: undefined,
@@ -533,6 +649,73 @@ function BoardGame() {
     }
   }, [gameId, gameState, setGameState, setResult]);
 
+  const currentKey = `${root.fen}|${getTreeMoves().join(",")}`;
+
+  // Re-evaluate whenever the game position changes.
+  const gameMovesKey = getTreeMoves().join(",");
+  useEffect(() => {
+    const active =
+      showEvalBar && !!evalEngine && (gameState === "playing" || gameState === "gameOver");
+    if (!active || !evalEngine) {
+      evalRequestRef.current = null;
+      void commands.killEngines(evalTab);
+      return;
+    }
+    if (gameState !== "playing") {
+      // Game over: keep the last score on screen but stop thinking.
+      void commands.stopEngine(evalEngine.id, evalTab);
+      return;
+    }
+    const moves = gameMovesKey ? gameMovesKey.split(",") : [];
+    evalRequestRef.current = { fen: root.fen, moves };
+    const extraOptions = (evalEngine.settings ?? [])
+      .filter((o) => o.name !== "MultiPV")
+      .map((o) => ({ name: o.name, value: o.value?.toString() ?? "" }));
+    extraOptions.push({ name: "MultiPV", value: "1" });
+    void commands.getBestMoves(
+      evalEngine.id,
+      evalEngine.path,
+      evalTab,
+      { t: "Nodes", c: evalBarDefault.nodes },
+      { fen: root.fen, moves, extraOptions },
+    );
+  }, [showEvalBar, evalEngine, gameState, gameMovesKey, root.fen, evalTab, evalBarDefault.nodes]);
+
+  // Hint allowance (set per human player in the game setup).
+  const sideToMove = pos?.turn ?? "white";
+  const mover = players[sideToMove];
+  const limitOf = (p: OpponentSettings) => (p.type === "human" ? (p.hintLimit ?? null) : 0);
+  const moverLimit = limitOf(mover);
+  const hintsLeft = moverLimit == null ? null : Math.max(0, moverLimit - hintsUsed[sideToMove]);
+  const anyHintsAllowed = [players.white, players.black].some(
+    (p) => p.type === "human" && limitOf(p) !== 0,
+  );
+  const hintShownHere = hint?.key === currentKey;
+  const hintBlockedReason = !hintEngine
+    ? "Choose a default hint engine in Settings → Engine Defaults"
+    : mover.type !== "human"
+      ? "Wait for your turn"
+      : hintsLeft === 0
+        ? "No hints left this game"
+        : null;
+
+  function takeHint() {
+    if (hintBlockedReason || hintShownHere || hintLoading) return;
+    setHintsUsed((prev) => ({ ...prev, [sideToMove]: prev[sideToMove] + 1 }));
+    void requestHint();
+  }
+  const hintShapes: DrawShape[] = [];
+  if (hint && hint.key === currentKey && gameState === "playing") {
+    const m = parseUci(hint.uci);
+    if (m && "from" in m) {
+      hintShapes.push({
+        orig: makeSquare(m.from),
+        dest: makeSquare(m.to),
+        brush: "green",
+      });
+    }
+  }
+
   const movable = useMemo(() => {
     if (players.white.type === "human" && players.black.type === "human") {
       return "turn";
@@ -572,6 +755,8 @@ function BoardGame() {
   }
 
   async function handleNewGame() {
+    setHintsUsed({ white: 0, black: 0 });
+    setHint(null);
     setGameId(null);
     setGameState("settingUp");
     setWhiteTime(null);
@@ -610,6 +795,11 @@ function BoardGame() {
           selectedPiece={selectedPiece}
           cgRef={cgRef}
           enablePremoves={isPlayerVsEngine && gameState === "playing"}
+          extraShapes={hintShapes}
+          gameEval={showEvalBar && evalEngine && gameState !== "settingUp" ? evalScore : "hidden"}
+          gameEvalStale={
+            gameState === "playing" && evalScore !== null && evalScoreMoves !== gameMovesKey
+          }
         />
       </Portal>
       <Portal target="#topRight" style={{ height: "100%", overflow: "hidden" }}>
@@ -731,6 +921,19 @@ function BoardGame() {
                               )}
                             </>
                           )}
+
+                          <Divider variant="dashed" />
+
+                          <Checkbox
+                            label="Show eval bar"
+                            description={
+                              evalEngine
+                                ? `Live evaluation by ${evalEngine.name} (${evalBarDefault.nodes.toLocaleString()} nodes)`
+                                : "Choose a default eval bar engine in Settings → Engine Defaults"
+                            }
+                            checked={showEvalBar}
+                            onChange={(e) => setShowEvalBar(e.currentTarget.checked)}
+                          />
                         </Stack>
                       </Paper>
                     </Stack>
@@ -763,6 +966,19 @@ function BoardGame() {
                         New Game
                       </Button>
                     )}
+                    {gameState === "playing" && !isEngineVsEngine && anyHintsAllowed && (
+                      <Tooltip label={hintBlockedReason} disabled={!hintBlockedReason}>
+                        <Button
+                          variant="default"
+                          onClick={takeHint}
+                          loading={hintLoading}
+                          disabled={!!hintBlockedReason}
+                          leftSection={<IconBulb />}
+                        >
+                          {hintsLeft == null ? "Hint" : `Hint (${hintsLeft})`}
+                        </Button>
+                      </Tooltip>
+                    )}
                     <Button
                       variant="default"
                       onClick={() => changeToAnalysisMode()}
@@ -770,16 +986,6 @@ function BoardGame() {
                     >
                       Analyze
                     </Button>
-
-                    {hasEngine && (
-                      <Button
-                        variant="default"
-                        onClick={() => toggleLogsOpened()}
-                        leftSection={<IconFileText size="1rem" />}
-                      >
-                        Engine Logs
-                      </Button>
-                    )}
                   </Group>
                 </Stack>
               )}

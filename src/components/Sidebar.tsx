@@ -11,7 +11,10 @@ import {
 } from "@tabler/icons-react";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import cx from "clsx";
+import { useStore } from "jotai";
 import { useTranslation } from "react-i18next";
+import { activeTabAtom, tabsAtom } from "@/state/atoms";
+import { createTab } from "@/utils/tabs";
 import classes from "./Sidebar.module.css";
 
 interface NavbarLinkProps {
@@ -19,14 +22,16 @@ interface NavbarLinkProps {
   label: string;
   url: string;
   active?: boolean;
+  onClick?: () => void;
 }
 
-function NavbarLink({ url, icon: Icon, label }: NavbarLinkProps) {
+function NavbarLink({ url, icon: Icon, label, onClick }: NavbarLinkProps) {
   const match = useMatchRoute();
   return (
     <Tooltip label={label} position="right">
       <Link
         to={url}
+        onClick={onClick}
         className={cx(classes.link, {
           [classes.active]: match({ to: url, fuzzy: true }) !== false,
         })}
@@ -51,9 +56,33 @@ const linksdata = [
 
 export function SideBar() {
   const { t } = useTranslation();
+  const store = useStore();
+
+  // Board always lands on a home (New Tab) screen: an empty one you already
+  // have, or a fresh one.
+  function openHomeTab() {
+    const tabs = store.get(tabsAtom);
+    const active = tabs.find((tab) => tab.value === store.get(activeTabAtom));
+    if (active?.type === "new") return;
+    const home = tabs.find((tab) => tab.type === "new");
+    if (home) {
+      store.set(activeTabAtom, home.value);
+      return;
+    }
+    void createTab({
+      tab: { name: t("Tab.NewTab"), type: "new" },
+      setTabs: (u) => store.set(tabsAtom, u),
+      setActiveTab: (u) => store.set(activeTabAtom, u),
+    });
+  }
 
   const links = linksdata.map((link) => (
-    <NavbarLink {...link} label={t(`SideBar.${link.label}`)} key={link.label} />
+    <NavbarLink
+      {...link}
+      label={t(`SideBar.${link.label}`)}
+      key={link.label}
+      onClick={link.url === "/" ? openHomeTab : undefined}
+    />
   ));
 
   return (

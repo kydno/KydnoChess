@@ -16,12 +16,12 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import {
+  activeTabAtom,
   allEnabledAtom,
   autoSaveAtom,
   currentAnalysisTabAtom,
   currentBoardEditingAtom,
   currentPracticeTabAtom,
-  currentReportModalOpenAtom,
   currentTabAtom,
   currentTabSelectedAtom,
   enableAllAtom,
@@ -45,6 +45,11 @@ import Board from "./Board";
 import BoardControls from "./BoardControls";
 import EditingCard from "./EditingCard";
 import EvalListener from "./EvalListener";
+import GamePreAnalysis from "./GamePreAnalysis";
+import RecentGameTracker from "./RecentGameTracker";
+
+/** Board tabs that already got their initial Analysis → Report default. */
+const reportDefaulted = new Set<string>();
 
 function BoardAnalysis() {
   const { t } = useTranslation();
@@ -126,8 +131,26 @@ function BoardAnalysis() {
   const keyMap = useAtomValue(keyMapAtom);
 
   const [, setAnalysisTab] = useAtom(currentAnalysisTabAtom);
+
+  // A board opened with a game in it starts on Analysis → Report (Game Review);
+  // an empty board (e.g. Home → Analysis Board) starts on Suggested games.
+  // Only once per tab, so your own pick sticks.
+  const activeTab = useAtomValue(activeTabAtom);
+  const hasMoves = useStore(store, (s) => s.root.children.length > 0);
+  useEffect(() => {
+    if (!activeTab || reportDefaulted.has(activeTab)) return;
+    reportDefaulted.add(activeTab);
+    setAnalysisTab(hasMoves ? "report" : "suggested");
+  }, [activeTab, hasMoves, setAnalysisTab]);
+
+  // Once you start playing moves on the empty board, switch Suggested → Engines.
+  const [analysisTab] = useAtom(currentAnalysisTabAtom);
+  const hadMoves = useRef(hasMoves);
+  useEffect(() => {
+    if (hasMoves && !hadMoves.current && analysisTab === "suggested") setAnalysisTab("engines");
+    hadMoves.current = hasMoves;
+  }, [hasMoves, analysisTab, setAnalysisTab]);
   const [currentTabSelected, setCurrentTabSelected] = useAtom(currentTabSelectedAtom);
-  const [, setReportModalOpen] = useAtom(currentReportModalOpenAtom);
   const practiceTabSelected = useAtomValue(currentPracticeTabAtom);
   const isRepertoire = tabFile?.metadata.type === "repertoire";
   const practicing = currentTabSelected === "practice" && practiceTabSelected === "train";
@@ -164,7 +187,6 @@ function BoardAnalysis() {
       (e) => {
         setCurrentTabSelected("analysis");
         setAnalysisTab("report");
-        setReportModalOpen(true);
         e.preventDefault();
       },
     ],
@@ -210,6 +232,8 @@ function BoardAnalysis() {
   return (
     <>
       <EvalListener />
+      <GamePreAnalysis />
+      <RecentGameTracker />
       <Portal target="#left" style={{ height: "100%" }}>
         <Board
           practicing={practicing}
