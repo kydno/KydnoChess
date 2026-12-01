@@ -28,7 +28,11 @@ import { useTranslation } from "react-i18next";
 import { match } from "ts-pattern";
 import { useStore } from "zustand";
 import type { Outcome, Score } from "@/bindings";
-import { recentGamesAtom, tabRecentGameAtom, upsertRecentGameAtom } from "@/state/recentGames";
+import {
+  linkTabToRecentGameAtom,
+  recentGamesAtom,
+  upsertRecentGameAtom,
+} from "@/state/recentGames";
 import { mainlineNodes, snapshotGame } from "@/utils/recentGames";
 import {
   commands,
@@ -296,18 +300,23 @@ function BoardGame() {
     const { root, headers } = store.getState();
     if (root.children.length === 0) return;
     const key = `played:${gameId}`;
+    const sanLine = mainlineNodes(root)
+      .map((n) => n.san ?? "")
+      .join(" ");
     const existing = jotai.get(recentGamesAtom).find((g) => g.key === key);
-    jotai.set(upsertRecentGameAtom, {
-      key,
-      source: "played",
-      ...snapshotGame(root, headers),
-      sanLine: mainlineNodes(root)
-        .map((n) => n.san ?? "")
-        .join(" "),
-      furthestPly: existing?.furthestPly ?? 0,
-      lastOpened: Date.now(),
-    });
-    jotai.set(tabRecentGameAtom, (m) => ({ ...m, [activeTab]: key }));
+    // Reopening or reloading a finished game's tab mustn't record it again
+    // (that would bump it to the top of Recent games every time).
+    if (!existing || existing.sanLine !== sanLine) {
+      jotai.set(upsertRecentGameAtom, {
+        key,
+        source: "played",
+        ...snapshotGame(root, headers),
+        sanLine,
+        furthestPly: existing?.furthestPly ?? 0,
+        lastOpened: existing?.lastOpened ?? Date.now(),
+      });
+    }
+    jotai.set(linkTabToRecentGameAtom, activeTab, key);
   }, [gameState, gameId, activeTab, store, jotai]);
 
   function changeToAnalysisMode() {

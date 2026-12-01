@@ -394,7 +394,7 @@ pub async fn get_best_moves(
     }
 
     if state.engine_processes.contains_key(&key) {
-        {
+        let was_running = {
             let process = state.engine_processes.get_mut(&key).unwrap();
             let mut process = process.lock().await;
             if options == process.options && go_mode == process.go_mode && process.running {
@@ -403,10 +403,16 @@ pub async fn get_best_moves(
                     process.last_best_moves.clone(),
                 )));
             }
+            let was_running = process.running;
             process.stop().await?;
+            was_running
+        };
+        // Give an interrupted search time to stop and flush its last lines.
+        // An idle engine (e.g. pre-analysis moving to the next position) has
+        // nothing to flush, so don't make every position pay for the wait.
+        if was_running {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
-        // give time for engine to stop and process previous lines
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         {
             let process = state.engine_processes.get_mut(&key).unwrap();
             let mut process = process.lock().await;

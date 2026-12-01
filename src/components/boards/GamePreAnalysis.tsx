@@ -56,6 +56,8 @@ export default function GamePreAnalysis() {
     (e): e is LocalEngine => e.type === "local" && e.id === analysisDefault.engineId,
   );
 
+  const engineOptionsKey = JSON.stringify(engine?.settings ?? []);
+
   // Start right away for a finished game (re-evaluated if another game is loaded).
   const armed = !!result && result !== "*" && gameLength > 2;
 
@@ -170,6 +172,8 @@ export default function GamePreAnalysis() {
     rootFen,
     reanalyseNonce,
     setAnalysedBy,
+    // Restart when the engine's own options (threads, backend…) change.
+    engineOptionsKey,
   ]);
 
   return null;

@@ -17,10 +17,16 @@ export const MAX_NODES = 100_000_000;
 // Initial picks refer to the Lc0 engines registered in engines.json (stable ids);
 // if an engine with that id doesn't exist the default simply reads as "none".
 // Maia is meant to be played at 1 node (that's what makes it human-like).
+// Node counts are sized for a typical gaming PC (around a GTX 1660 Super, 6 GB).
+// Lc0 BT4 is the strongest network but heavy, so analysis uses ~1,000 nodes:
+// still strong, and roughly a second per move there for the background game
+// review (slower on Apple Metal, ~150 nodes/s on an M5). Hints and the in-game
+// eval bar use the much lighter Little Demon 2; Maia plays at 1 node, which is
+// what makes it human-like. Saved settings always win over these.
 export const DEFAULT_ENGINE_DEFAULTS: EngineDefaults = {
-    hint: { engineId: "lc0-bt4-it332", nodes: 1_000 },
+    hint: { engineId: "lc0-little-demon-2", nodes: 10_000 },
     opponent: { engineId: "lc0-maia-1100", nodes: 1 },
-    analysis: { engineId: "lc0-bt4-it332", nodes: 50_000 },
+    analysis: { engineId: "lc0-bt4-it332", nodes: 1_000 },
     // Fast enough to keep up move by move during a game (~1 s per position).
     evalBar: { engineId: "lc0-little-demon-2", nodes: 10_000 },
 };

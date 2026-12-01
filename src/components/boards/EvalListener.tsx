@@ -16,7 +16,9 @@ import {
   firstEngineWithLinesFamily,
   tabEngineSettingsFamily,
 } from "@/state/atoms";
+import { engineDefaultsAtom } from "@/state/engineDefaults";
 import { getVariationLine } from "@/utils/chess";
+import { getNodeAtPath } from "@/utils/treeReducer";
 import { getBestMoves as chessdbGetBestMoves } from "@/utils/chessdb/api";
 import { positionFromFen, swapMove } from "@/utils/chessops";
 import {
@@ -123,6 +125,7 @@ function EngineListener({
 }) {
   const store = useContext(TreeStateContext)!;
   const setScore = useStore(store, (s) => s.setScore);
+  const reviewNodes = useAtomValue(engineDefaultsAtom).analysis.nodes;
   const activeTab = useAtomValue(activeTabAtom);
 
   const [, setProgress] = useAtom(engineProgressFamily({ engine: engine.id, tab: activeTab! }));
@@ -164,9 +167,14 @@ function EngineListener({
             return newMap;
           });
           const shouldSetScore =
-            firstEngineWithLines === engine.id || firstEngineWithLines === null;
+            !threat && (firstEngineWithLines === engine.id || firstEngineWithLines === null);
           if (shouldSetScore) {
-            setScore(ev[0].score);
+            // The Game Review is built from these scores. A live search starts
+            // shallow, so it only replaces an existing score (e.g. from the
+            // background pre-analysis) once it has searched at least as much.
+            const { root, position } = store.getState();
+            const hasScore = !!getNodeAtPath(root, position).score;
+            if (!hasScore || ev[0].nodes >= reviewNodes) setScore(ev[0].score);
           }
         });
       }
@@ -186,6 +194,8 @@ function EngineListener({
     setEngineVariation,
     firstEngineWithLines,
     threat,
+    store,
+    reviewNodes,
     fen,
     JSON.stringify(moves),
     finalFen,

@@ -79,44 +79,54 @@ function AccuracyBox({ value, light }: { value: number | null; light: boolean })
  * "~12 seconds left" for the background analysis, from how fast the last few
  * moves were evaluated. Nothing until there's enough to go on.
  */
-function useTimeLeft(scored: number, total: number, analysing: boolean): string | null {
-  const samples = useRef<{ t: number; scored: number }[]>([]);
-  const [, tick] = useState(0);
-
-  // Each run is measured on its own, so time spent paused doesn't count.
-  useEffect(() => {
-    samples.current = [];
-  }, [analysing]);
-
-  useEffect(() => {
-    const list = samples.current;
-    // Starting over (new game or "Analyze again") resets the measurement.
-    if (!analysing) return;
-    if (list.length && scored < list[list.length - 1].scored) list.length = 0;
-    if (!list.length || scored > list[list.length - 1].scored) list.push({ t: Date.now(), scored });
-    if (list.length > 12) list.shift();
-  }, [scored, analysing]);
-
-  // Refresh once a second so the estimate counts down between moves.
-  const running = analysing && scored < total;
-  useEffect(() => {
-    if (!running) return;
-    const id = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(id);
-  }, [running]);
-
-  const list = samples.current;
-  if (!running || list.length < 3) return null;
-  const first = list[0];
-  const last = list[list.length - 1];
-  const perMove = (last.t - first.t) / (last.scored - first.scored);
-  if (!Number.isFinite(perMove) || perMove <= 0) return null;
-  const secs = Math.max(1, Math.round(((total - scored) * perMove - (Date.now() - last.t)) / 1000));
+function formatTimeLeft(secs: number): string {
   if (secs < 60) return `~${secs} ${secs === 1 ? "second" : "seconds"} left`;
   const mins = Math.round(secs / 60);
   if (mins < 60) return `~${mins} ${mins === 1 ? "minute" : "minutes"} left`;
   const hours = Math.round((mins / 60) * 10) / 10;
   return `~${hours} ${hours === 1 ? "hour" : "hours"} left`;
+}
+
+// Kept out of render (refs and Date.now are read only in effects and timers),
+// so the React Compiler can still optimise the Game Review panel.
+function useTimeLeft(scored: number, total: number, analysing: boolean): string | null {
+  const samples = useRef<{ t: number; scored: number }[]>([]);
+  const progress = useRef({ scored, total });
+  const [label, setLabel] = useState<string | null>(null);
+
+  useEffect(() => {
+    progress.current = { scored, total };
+    const list = samples.current;
+    if (!analysing) return;
+    // Starting over (new game or "Analyze again") resets the measurement.
+    if (list.length && scored < list[list.length - 1].scored) list.length = 0;
+    if (!list.length || scored > list[list.length - 1].scored) list.push({ t: Date.now(), scored });
+    if (list.length > 12) list.shift();
+  }, [scored, total, analysing]);
+
+  // Each run is measured on its own (time spent paused doesn't count), and the
+  // estimate counts down once a second between moves.
+  useEffect(() => {
+    samples.current = [];
+    if (!analysing) return;
+    const id = setInterval(() => {
+      const list = samples.current;
+      const { scored, total } = progress.current;
+      if (list.length < 3 || scored >= total) return setLabel(null);
+      const first = list[0];
+      const last = list[list.length - 1];
+      const perMove = (last.t - first.t) / (last.scored - first.scored);
+      if (!Number.isFinite(perMove) || perMove <= 0) return setLabel(null);
+      const left = (total - scored) * perMove - (Date.now() - last.t);
+      setLabel(formatTimeLeft(Math.max(1, Math.round(left / 1000))));
+    }, 1000);
+    return () => {
+      clearInterval(id);
+      setLabel(null);
+    };
+  }, [analysing]);
+
+  return analysing && scored < total ? label : null;
 }
 
 /** A player's name in the review; click it to see your games against them in the database. */
@@ -194,10 +204,11 @@ export default function GameReview() {
 
         {pct < 100 && (
           <Stack gap={4}>
-            <Progress value={pct} size="xs" color="#81b64c" animated />
+            <Progress value={pct} size="xs" color="#81b64c" animated={analysing} />
             <Text fz="xs" c="dimmed" ta="center">
-              Analysing game · {review.scoredMoves}/{review.totalMoves} moves
-              {timeLeft && ` · ${timeLeft}`}
+              {analysing
+                ? `Analysing game · ${review.scoredMoves}/${review.totalMoves} moves${timeLeft ? ` · ${timeLeft}` : ""}`
+                : `${review.scoredMoves}/${review.totalMoves} moves analysed`}
             </Text>
           </Stack>
         )}

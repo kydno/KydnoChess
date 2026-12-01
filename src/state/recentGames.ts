@@ -43,6 +43,15 @@ export const recentGamesAtom = atomWithStorage<RecentGame[]>("recent-games", [])
 /** Board tab → recent-game key, for tabs whose game isn't a database game (played here). */
 export const tabRecentGameAtom = atomWithStorage<Record<string, string>>("recent-game-tabs", {});
 
+const MAX_TAB_LINKS = 60;
+
+/** Links a board tab to a recent game, keeping only the newest links. */
+export const linkTabToRecentGameAtom = atom(null, (get, set, tab: string, key: string) => {
+    const rest = Object.entries(get(tabRecentGameAtom)).filter(([t]) => t !== tab);
+    // Object key order is insertion order, so the oldest links are dropped first.
+    set(tabRecentGameAtom, Object.fromEntries([...rest, [tab, key]].slice(-MAX_TAB_LINKS)));
+});
+
 export const dbGameKey = (database: string, gameId: number) => `db:${database}#${gameId}`;
 
 /** Insert or update an entry (newest first), keeping the list bounded. */

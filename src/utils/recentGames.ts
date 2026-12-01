@@ -4,7 +4,7 @@ import type { NormalizedGame, Score } from "@/bindings";
 import { activeTabAtom, tabsAtom } from "@/state/atoms";
 import {
     type RecentGame,
-    tabRecentGameAtom,
+    linkTabToRecentGameAtom,
     upsertRecentGameAtom,
 } from "@/state/recentGames";
 import { getPGN } from "./chess";
@@ -72,7 +72,7 @@ export async function openRecentGame(store: JotaiStore, game: RecentGame, replac
     });
 
     if (game.source === "played") {
-        store.set(tabRecentGameAtom, (m) => ({ ...m, [id]: game.key }));
+        store.set(linkTabToRecentGameAtom, id, game.key);
     }
     store.set(upsertRecentGameAtom, { key: game.key, lastOpened: Date.now() });
 

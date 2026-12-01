@@ -30,15 +30,18 @@ export default function AnalysedWith({ scoredMoves }: { scoredMoves: number }) {
   const current = useAtomValue(engineDefaultsAtom).analysis;
   const engines = useAtomValue(enginesAtom);
   const currentEngine = (engines ?? []).find((e) => e.id === current.engineId);
-  const [error, setError] = useState<string | null>(null);
-
-  // The error clears itself, or as soon as the default changes.
+  // The error is tied to the default it was about, so changing the default
+  // clears it; otherwise it clears itself after a few seconds.
+  const settingsKey = `${current.engineId}|${current.nodes}`;
+  const [errorState, setErrorState] = useState<{ text: string; key: string } | null>(null);
+  const error = errorState?.key === settingsKey ? errorState.text : null;
   useEffect(() => {
-    if (!error) return;
-    const t = setTimeout(() => setError(null), 5000);
+    if (!errorState) return;
+    const t = setTimeout(() => setErrorState(null), 5000);
     return () => clearTimeout(t);
-  }, [error]);
-  useEffect(() => setError(null), [current.engineId, current.nodes]);
+  }, [errorState]);
+  const setError = (text: string | null) =>
+    setErrorState(text ? { text, key: settingsKey } : null);
 
   // Background analysis only runs on finished games, so only offer it there.
   const canReanalyse = !!result && result !== "*" && hasGame;
