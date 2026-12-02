@@ -76,6 +76,7 @@ import PiecesSelect from "./PiecesSelect";
 import RepertoireMinGamesSetting from "./RepertoireMinGamesSetting";
 import classes from "./SettingsPage.module.css";
 import SettingsSwitch from "./SettingsSwitch";
+import { autoAnalyseGamesAtom } from "@/state/preAnalysis";
 import SoundSelect from "./SoundSelect";
 import EngineDefaultControl from "./EngineDefaultControl";
 import { LlmEffortControl, LlmKeyControl, LlmModelControl } from "./LlmSettingsControl";
@@ -720,9 +721,18 @@ export default function Page() {
         category: "engineDefaults",
         title: "Default analysis engine",
         description:
-          "Starts automatically in new analysis boards, and analyses every move of an opened game in the background for the eval bar, graph and Game Review.",
+          "Starts automatically in new analysis boards, and analyses every move of a game for the eval bar, graph and Game Review when you click Analyze game.",
         keywords: ["engine", "analysis", "eval", "nodes", "default"],
         render: () => <EngineDefaultControl role="analysis" />,
+      },
+      {
+        id: "auto-analyse-games",
+        category: "engineDefaults",
+        title: "Analyse opened games automatically",
+        description:
+          "Analyse every move of a finished game in the background as soon as you open it. When off, click Analyze game in the Game Review.",
+        keywords: ["analysis", "analyse", "analyze", "automatic", "review", "background", "game"],
+        render: () => <SettingsSwitch atom={autoAnalyseGamesAtom} />,
       },
       {
         id: "default-eval-bar-engine",

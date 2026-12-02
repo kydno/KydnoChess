@@ -135,15 +135,36 @@ async function getEnginesStoragePath(key: string): Promise<string> {
     return resolve(enginesDir, filename);
 }
 
+// Set when engines.json exists but couldn't be read. Saving in that state would
+// replace the user's engine list with whatever (empty) list is in memory.
+let enginesReadFailed = false;
+
 const enginesFileStorage: AsyncStringStorage = {
     async getItem(key) {
-        try {
-            return await readTextFile(await getEnginesStoragePath(key));
-        } catch {
-            return null;
+        const path = await getEnginesStoragePath(key);
+        // Only a missing file means "no engines yet". Other failures (e.g. the
+        // local backend restarting in the browser port) are retried for a while
+        // and must never look like an empty list.
+        for (let attempt = 0; ; attempt++) {
+            try {
+                if (!(await exists(path))) return null;
+                const text = await readTextFile(path);
+                enginesReadFailed = false;
+                return text;
+            } catch (error) {
+                if (attempt >= 20) {
+                    enginesReadFailed = true;
+                    throw error;
+                }
+                await new Promise((r) => setTimeout(r, 500));
+            }
         }
     },
     async setItem(key, newValue) {
+        if (enginesReadFailed) {
+            console.warn(`Not saving ${key}: it couldn't be read, so saving could overwrite it.`);
+            return;
+        }
         const path = await getEnginesStoragePath(key);
         await ensureParentDir(path);
         await writeTextFile(path, newValue);
@@ -307,18 +328,17 @@ export type DatabaseConversionState = {
     sourceFileName: string | null;
 };
 
-export const databaseConversionStateAtom = atomWithStorage<DatabaseConversionState>(
-    "database-conversion-state",
-    {
-        inProgress: false,
-        totalGames: 0,
-        elapsedSeconds: 0,
-        targetDatabasePath: null,
-        targetDatabaseTitle: null,
-        sourceFileName: null,
-    },
-    createJSONStorage(() => sessionStorage),
-);
+// In memory only: an import can't outlive a page reload, and a saved
+// "in progress" flag would otherwise stick forever after an interrupted import
+// (blocking new imports and hiding the target database's card).
+export const databaseConversionStateAtom = atom<DatabaseConversionState>({
+    inProgress: false,
+    totalGames: 0,
+    elapsedSeconds: 0,
+    targetDatabasePath: null,
+    targetDatabaseTitle: null,
+    sourceFileName: null,
+});
 
 export const selectedDatabaseAtom = atomWithStorage<SuccessDatabaseInfo | null>(
     "database-view",

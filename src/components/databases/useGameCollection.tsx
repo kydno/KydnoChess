@@ -25,10 +25,10 @@ export function collectionKey(file: string, query: GameQuery) {
   return JSON.stringify([file, filters]);
 }
 
-export function useGameCollection(
+export function useGameCollection<G extends NormalizedGame = NormalizedGame>(
   file: string,
   query: GameQuery,
-  games: NormalizedGame[],
+  games: G[],
   loading: boolean,
   onDeleted?: () => void,
   totalCount?: number | null,
@@ -147,7 +147,7 @@ export function useGameCollection(
               else clearSelection();
             },
           },
-          onSelectedRecordsChange: (records: NormalizedGame[]) => {
+          onSelectedRecordsChange: (records: G[]) => {
             const pageIds = new Set(games.map((game) => game.id));
             const selectedIds = new Set(records.map((game) => game.id));
             setSelection({

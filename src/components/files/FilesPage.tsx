@@ -15,20 +15,25 @@ import {
 } from "@mantine/core";
 import { useHotkeys, useToggle } from "@mantine/hooks";
 import {
+  IconDatabase,
   IconFileDescription,
   IconFilePlus,
   IconFolderPlus,
   IconSearch,
   IconFolder,
 } from "@tabler/icons-react";
-import { useLoaderData } from "@tanstack/react-router";
+import { useLoaderData, useNavigate, useSearch } from "@tanstack/react-router";
 import { readDir, remove } from "@tauri-apps/plugin-fs";
+import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr";
+import { storedDatabasesDirAtom } from "@/state/atoms";
 import { capitalize } from "@/utils/format";
 import ConfirmModal from "../common/ConfirmModal";
 import OpenFolderButton from "../common/OpenFolderButton";
+import { DatabaseManager } from "../databases/DatabasesPage";
+import FilesDatabaseCards from "./FilesDatabaseCards";
 import DirectoryTree from "./DirectoryTree";
 import { DragContext } from "./DirectoryTree";
 import FileCard from "./FileCard";
@@ -85,6 +90,14 @@ function FilesPage() {
   const [selected, setSelected] = useState<Entry | null>(null);
   const [games, setGames] = useState<Map<number, string>>(new Map());
   const [filter, setFilter] = useState<FileType | null>(null);
+  // The "Databases" chip shows the database list instead of the files. It
+  // lives in the URL (/files?filter=databases) so other pages can link to it.
+  const filesSearch = useSearch({ from: "/files" });
+  const showDatabases = filesSearch.filter === "databases";
+  const navigate = useNavigate({ from: "/files" });
+  const setShowDatabases = (show: boolean, db?: string) =>
+    void navigate({ search: show ? { filter: "databases", db } : {}, replace: true });
+  const databaseDir = useAtomValue(storedDatabasesDirAtom);
 
   const [deleteModal, toggleDeleteModal] = useToggle();
   const [createModal, toggleCreateModal] = useToggle();
@@ -98,7 +111,8 @@ function FilesPage() {
     [
       "Delete",
       () => {
-        if (selected && !deleteModal) {
+        // Never while the database list is shown: the file selection is hidden.
+        if (selected && !deleteModal && !showDatabases) {
           toggleDeleteModal();
         }
       },
@@ -224,6 +238,56 @@ function FilesPage() {
     [draggingPath, hoverPath, registerFolder, checkHover, documentDir],
   );
 
+  const searchInput = (
+    <Input
+      size="sm"
+      style={{ flexGrow: 1 }}
+      leftSection={<IconSearch size="1rem" />}
+      placeholder={t("Common.Search")}
+      value={search}
+      onChange={(e) => setSearch(e.currentTarget.value)}
+      ref={searchInputRef}
+      onKeyDown={(e) => {
+        if (e.key === "f" && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault();
+        }
+        if (e.key === "Escape") {
+          setSearch("");
+          searchInputRef.current?.blur();
+        }
+      }}
+    />
+  );
+
+  const filterChips = (
+    <Group px="xs" py={6} gap={4} wrap="wrap">
+      {FILE_TYPES.map((type) => (
+        <Chip
+          variant="outline"
+          key={type}
+          size="sm"
+          checked={!showDatabases && filter === type}
+          onChange={(checked) => {
+            setFilter(checked || showDatabases ? type : null);
+            if (showDatabases) setShowDatabases(false);
+          }}
+        >
+          {t(`Files.FileType.${capitalize(type)}`)}
+        </Chip>
+      ))}
+      <Divider orientation="vertical" mx={4} />
+      <Chip
+        variant="outline"
+        size="sm"
+        checked={showDatabases}
+        onChange={(checked) => setShowDatabases(checked)}
+        icon={<IconDatabase size={12} />}
+      >
+        {t("Databases.Title")}
+      </Chip>
+    </Group>
+  );
+
   return (
     <Stack h="100%">
       {files && (
@@ -254,138 +318,130 @@ function FilesPage() {
       )}
       <Group align="baseline" pl="lg" py="sm">
         <Title>{t("Files.Title")}</Title>
-        <OpenFolderButton folder={documentDir} />
-      </Group>
-
-      <Group grow flex={1} style={{ overflow: "hidden" }} px="md" pb="md">
-        <Paper withBorder style={{ borderWidth: 2 }} h="100%">
-          <Stack ref={dropzoneRef} gap={0} h="100%" style={{ overflow: "hidden" }}>
-            <Group p="xs" gap="xs">
-              <Input
-                size="sm"
-                style={{ flexGrow: 1 }}
-                leftSection={<IconSearch size="1rem" />}
-                placeholder={t("Common.Search")}
-                value={search}
-                onChange={(e) => setSearch(e.currentTarget.value)}
-                ref={searchInputRef}
-                onKeyDown={(e) => {
-                  if (e.key === "f" && (e.metaKey || e.ctrlKey)) {
-                    e.preventDefault();
-                  }
-                  if (e.key === "Escape") {
-                    setSearch("");
-                    searchInputRef.current?.blur();
-                  }
-                }}
-              />
-              <Tooltip label={t("Files.CreateFile.Title")}>
-                <ActionIcon variant="default" size="lg" onClick={() => toggleCreateModal()}>
-                  <IconFilePlus size="1rem" />
-                </ActionIcon>
-              </Tooltip>
-              <Tooltip label={t("Files.CreateDirectory.Title")}>
-                <ActionIcon variant="default" size="lg" onClick={() => toggleCreateDirModal()}>
-                  <IconFolderPlus size="1rem" />
-                </ActionIcon>
-              </Tooltip>
-            </Group>
-            <Divider />
-            <Group px="xs" py={6} gap={4} wrap="wrap">
-              {FILE_TYPES.map((type) => (
-                <Chip
-                  variant="outline"
-                  key={type}
-                  size="sm"
-                  checked={filter === type}
-                  onChange={(checked) => setFilter(checked ? type : null)}
-                >
-                  {t(`Files.FileType.${capitalize(type)}`)}
-                </Chip>
-              ))}
-            </Group>
-            <Divider />
-            <ScrollArea flex={1}>
-              {error ? (
-                <Center h="100%">
-                  <Text c="red">{t("Files.LoadingFailed")}</Text>
-                </Center>
-              ) : isLoading ? (
-                <Center h="100%">
-                  <Text c="dimmed">{t("Common.Loading")}</Text>
-                </Center>
-              ) : (
-                <DragContext.Provider value={dragContextValue}>
-                  <DirectoryTree
-                    files={files}
-                    refreshDirectory={refreshDirectory}
-                    selectedFile={selected}
-                    setSelectedFile={setSelected}
-                    onRequestDelete={requestDelete}
-                    search={search}
-                    filter={filter || ""}
-                  />
-                </DragContext.Provider>
-              )}
-            </ScrollArea>
-          </Stack>
-        </Paper>
-
-        {selected ? (
-          <>
-            <ConfirmModal
-              title={t("Files.Delete.Title")}
-              description={t("Files.Delete.Message", {
-                fileName: selected.name,
-              })}
-              opened={deleteModal}
-              onClose={toggleDeleteModal}
-              onConfirm={handleConfirmDelete}
-            />
-            {selected.type === "file" ? (
-              <Paper withBorder style={{ borderWidth: 2 }} pt="md" h="100%">
-                <FileCard
-                  selected={selected}
-                  games={games}
-                  setGames={setGames}
-                  toggleEditModal={toggleEditModal}
-                />
-              </Paper>
-            ) : (
-              <Paper withBorder style={{ borderWidth: 2 }} p="md" h="100%">
-                <Center h="100%">
-                  <Stack align="center" gap="xs">
-                    <ThemeIcon size={80} radius="100%" variant="light" color="gray">
-                      <IconFolder size={40} />
-                    </ThemeIcon>
-                    <Text fw={600} size="lg">
-                      {selected.name}
-                    </Text>
-                    <Text c="dimmed" size="sm">
-                      {(selected as Directory).children.length === 1
-                        ? "1 item"
-                        : `${(selected as Directory).children.length} items`}
-                    </Text>
-                  </Stack>
-                </Center>
-              </Paper>
-            )}
-          </>
+        {showDatabases ? (
+          <OpenFolderButton base="Database" folder={databaseDir} />
         ) : (
-          <Paper withBorder style={{ borderWidth: 2 }} p="md" h="100%">
-            <Center h="100%">
-              <Stack align="center" gap="sm">
-                <ThemeIcon size={80} radius="100%" variant="light" color="gray">
-                  <IconFileDescription size={40} />
-                </ThemeIcon>
-                <Text c="dimmed" fw={500} size="lg">
-                  {t("Files.NoSelection")}
-                </Text>
-              </Stack>
-            </Center>
-          </Paper>
+          <OpenFolderButton folder={documentDir} />
         )}
       </Group>
+
+      {showDatabases ? (
+        <DatabaseManager
+          key={filesSearch.db ?? ""}
+          search={search}
+          searchInput={searchInput}
+          filterChips={filterChips}
+          initialSelected={filesSearch.db ?? null}
+        />
+      ) : (
+        <Group grow flex={1} style={{ overflow: "hidden" }} px="md" pb="md">
+          <Paper withBorder style={{ borderWidth: 2 }} h="100%">
+            <Stack ref={dropzoneRef} gap={0} h="100%" style={{ overflow: "hidden" }}>
+              <Group p="xs" gap="xs">
+                {searchInput}
+                <Tooltip label={t("Files.CreateFile.Title")}>
+                  <ActionIcon variant="default" size="lg" onClick={() => toggleCreateModal()}>
+                    <IconFilePlus size="1rem" />
+                  </ActionIcon>
+                </Tooltip>
+                <Tooltip label={t("Files.CreateDirectory.Title")}>
+                  <ActionIcon variant="default" size="lg" onClick={() => toggleCreateDirModal()}>
+                    <IconFolderPlus size="1rem" />
+                  </ActionIcon>
+                </Tooltip>
+              </Group>
+              <Divider />
+              {filterChips}
+              <Divider />
+              <ScrollArea flex={1}>
+                {/* Your databases sit above the files (the "Databases" chip opens the full list). */}
+                {!filter && (
+                  <FilesDatabaseCards
+                    search={search}
+                    onSelect={(file) => setShowDatabases(true, file)}
+                  />
+                )}
+                {error ? (
+                  <Center h="100%">
+                    <Text c="red">{t("Files.LoadingFailed")}</Text>
+                  </Center>
+                ) : isLoading ? (
+                  <Center h="100%">
+                    <Text c="dimmed">{t("Common.Loading")}</Text>
+                  </Center>
+                ) : (
+                  <DragContext.Provider value={dragContextValue}>
+                    <DirectoryTree
+                      files={files}
+                      refreshDirectory={refreshDirectory}
+                      selectedFile={selected}
+                      setSelectedFile={setSelected}
+                      onRequestDelete={requestDelete}
+                      search={search}
+                      filter={filter || ""}
+                    />
+                  </DragContext.Provider>
+                )}
+              </ScrollArea>
+            </Stack>
+          </Paper>
+
+          {selected ? (
+            <>
+              <ConfirmModal
+                title={t("Files.Delete.Title")}
+                description={t("Files.Delete.Message", {
+                  fileName: selected.name,
+                })}
+                opened={deleteModal}
+                onClose={toggleDeleteModal}
+                onConfirm={handleConfirmDelete}
+              />
+              {selected.type === "file" ? (
+                <Paper withBorder style={{ borderWidth: 2 }} pt="md" h="100%">
+                  <FileCard
+                    selected={selected}
+                    games={games}
+                    setGames={setGames}
+                    toggleEditModal={toggleEditModal}
+                  />
+                </Paper>
+              ) : (
+                <Paper withBorder style={{ borderWidth: 2 }} p="md" h="100%">
+                  <Center h="100%">
+                    <Stack align="center" gap="xs">
+                      <ThemeIcon size={80} radius="100%" variant="light" color="gray">
+                        <IconFolder size={40} />
+                      </ThemeIcon>
+                      <Text fw={600} size="lg">
+                        {selected.name}
+                      </Text>
+                      <Text c="dimmed" size="sm">
+                        {(selected as Directory).children.length === 1
+                          ? "1 item"
+                          : `${(selected as Directory).children.length} items`}
+                      </Text>
+                    </Stack>
+                  </Center>
+                </Paper>
+              )}
+            </>
+          ) : (
+            <Paper withBorder style={{ borderWidth: 2 }} p="md" h="100%">
+              <Center h="100%">
+                <Stack align="center" gap="sm">
+                  <ThemeIcon size={80} radius="100%" variant="light" color="gray">
+                    <IconFileDescription size={40} />
+                  </ThemeIcon>
+                  <Text c="dimmed" fw={500} size="lg">
+                    {t("Files.NoSelection")}
+                  </Text>
+                </Stack>
+              </Center>
+            </Paper>
+          )}
+        </Group>
+      )}
     </Stack>
   );
 }

@@ -2,6 +2,7 @@ import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import type { Score } from "@/bindings";
 import type { AnalysedBy } from "@/state/preAnalysis";
+import type { EngineBest } from "@/utils/review";
 import type { GameHeaders } from "@/utils/treeReducer";
 
 /**
@@ -34,6 +35,10 @@ export type RecentGame = {
     furthestPly: number;
     /** Engine and nodes that produced the saved evaluations, when known. */
     analysedBy?: AnalysedBy | null;
+    /** "Stop analysis" was pressed: don't resume automatically when reopened. */
+    analysisStopped?: boolean;
+    /** The analysis' top move (and runner-up score) per mainline ply, like `scores`. */
+    engineBest?: (EngineBest | null)[];
 };
 
 const MAX_RECENT_GAMES = 40;

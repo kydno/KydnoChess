@@ -50,7 +50,8 @@ export default function PlayerGameHistory({
   onTimeControlChange?: (value: string | null) => void;
 }) {
   const store = useContext(DatabaseViewStateContext)!;
-  const file = useStore(store, (s) => s.database?.file);
+  // The database of the player row picked in Databases → Players.
+  const file = useStore(store, (s) => s.players.selectedPlayerSource);
   const sessions = useAtomValue(sessionsAtom);
   const setTabs = useSetAtom(tabsAtom);
   const setActiveTab = useSetAtom(activeTabAtom);

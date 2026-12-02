@@ -2,10 +2,12 @@ import { type Draft, produce } from "immer";
 import { createStore, useStore } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { GameQuery, PlayerQuery, TournamentQuery } from "@/bindings";
-import type { SuccessDatabaseInfo } from "@/utils/db";
-
 export interface DatabaseViewStore {
-    database?: SuccessDatabaseInfo;
+    /**
+     * Databases hidden in the explorer (file paths). Everything else is shown,
+     * so a newly imported database appears without any extra step.
+     */
+    excludedSources: string[];
     activeTab: "games" | "players" | "tournaments";
     games: {
         isFilterExpanded: boolean;
@@ -15,16 +17,23 @@ export interface DatabaseViewStore {
     players: {
         query: PlayerQuery;
         selectedPlayer?: string;
+        /** Database the selected player row comes from. */
+        selectedPlayerSource?: string;
         activeTab: "overview" | "ratings" | "openings";
     };
     tournaments: {
         query: TournamentQuery;
         selectedTournament?: string;
+        /** Database the selected event row comes from. */
+        selectedTournamentSource?: string;
         activeTab: "games" | "leaderboard";
     };
 
-    setDatabase: (database: SuccessDatabaseInfo) => void;
-    clearDatabase: () => void;
+    /** Show only `file` among `allFiles` (opening one database). */
+    showOnlySource: (file: string, allFiles: string[]) => void;
+    /** Make sure `file` is shown, keeping the other choices. */
+    includeSource: (file: string) => void;
+    setExcludedSources: (files: string[]) => void;
     setActiveTab: (mode: DatabaseViewStore["activeTab"]) => void;
 
     setGamesQuery: (filter: GameQuery) => void;
@@ -32,11 +41,11 @@ export interface DatabaseViewStore {
     toggleGamesOpenedSettings: () => void;
 
     setPlayersQuery: (filter: PlayerQuery) => void;
-    setPlayersSelectedPlayer: (player?: string) => void;
+    setPlayersSelectedPlayer: (player?: string, source?: string) => void;
     setPlayersActiveTab: (value: DatabaseViewStore["players"]["activeTab"]) => void;
 
     setTournamentsQuery: (query: TournamentQuery) => void;
-    setTournamentsSelectedTournament: (tournament?: string) => void;
+    setTournamentsSelectedTournament: (tournament?: string, source?: string) => void;
     setTournamentsActiveTab: (value: DatabaseViewStore["tournaments"]["activeTab"]) => void;
 }
 
@@ -76,6 +85,18 @@ const defaultPlayersState: DatabaseViewStore["players"] = {
     },
 };
 
+function resetPage(games: DatabaseViewStore["games"]): DatabaseViewStore["games"] {
+    return {
+        ...games,
+        query: {
+            ...games.query,
+            options: games.query.options
+                ? { ...games.query.options, page: 1 }
+                : games.query.options,
+        },
+    };
+}
+
 const defaultTournamentState: DatabaseViewStore["tournaments"] = {
     activeTab: "games",
     query: {
@@ -93,29 +114,39 @@ const defaultTournamentState: DatabaseViewStore["tournaments"] = {
 export const activeDatabaseViewStore = createStore<DatabaseViewStore>()(
     persist(
         (set) => ({
+            excludedSources: [],
             activeTab: "games",
             games: defaultGamesState,
             players: defaultPlayersState,
             tournaments: defaultTournamentState,
 
-            setDatabase: (database: SuccessDatabaseInfo) => {
+            showOnlySource: (file, allFiles) => {
                 set(
                     produce((state: Draft<DatabaseViewStore>) => {
-                        state.database = database;
-                        state.games = defaultGamesState;
-                        state.players = defaultPlayersState;
-                        state.tournaments = defaultTournamentState;
+                        state.excludedSources = allFiles.filter((f) => f !== file);
+                        state.games = resetPage(state.games);
+                        state.games.selectedGame = undefined;
                     }),
                 );
             },
-            clearDatabase: () => {
+            includeSource: (file) => {
                 set(
                     produce((state: Draft<DatabaseViewStore>) => {
-                        state.database = undefined;
-                        state.games = defaultGamesState;
-                        state.players = defaultPlayersState;
-                        state.tournaments = defaultTournamentState;
-                        state.activeTab = "games";
+                        if (!state.excludedSources.includes(file)) return;
+                        state.excludedSources = state.excludedSources.filter((f) => f !== file);
+                        state.games = resetPage(state.games);
+                        state.games.selectedGame = undefined;
+                    }),
+                );
+            },
+            setExcludedSources: (files) => {
+                set(
+                    produce((state: Draft<DatabaseViewStore>) => {
+                        state.excludedSources = files;
+                        state.games = resetPage(state.games);
+                        state.games.selectedGame = undefined;
+                        state.players.query.options.page = 1;
+                        state.tournaments.query.options.page = 1;
                     }),
                 );
             },
@@ -163,10 +194,12 @@ export const activeDatabaseViewStore = createStore<DatabaseViewStore>()(
                     }),
                 );
             },
-            setPlayersSelectedPlayer: (player?: string) => {
+            setPlayersSelectedPlayer: (player?: string, source?: string) => {
                 set(
                     produce((state: Draft<DatabaseViewStore>) => {
                         state.players.selectedPlayer = player;
+                        state.players.selectedPlayerSource =
+                            player === undefined ? undefined : source;
                     }),
                 );
             },
@@ -178,10 +211,12 @@ export const activeDatabaseViewStore = createStore<DatabaseViewStore>()(
                     }),
                 );
             },
-            setTournamentsSelectedTournament: (tournament?: string) => {
+            setTournamentsSelectedTournament: (tournament?: string, source?: string) => {
                 set(
                     produce((state: Draft<DatabaseViewStore>) => {
                         state.tournaments.selectedTournament = tournament;
+                        state.tournaments.selectedTournamentSource =
+                            tournament === undefined ? undefined : source;
                     }),
                 );
             },
@@ -196,6 +231,15 @@ export const activeDatabaseViewStore = createStore<DatabaseViewStore>()(
         {
             name: "database-view",
             storage: createJSONStorage(() => sessionStorage),
+            // v0 held one opened database; the explorer now shows them all.
+            version: 1,
+            migrate: (persisted) => {
+                const { database: _database, ...rest } = (persisted ?? {}) as Record<
+                    string,
+                    unknown
+                >;
+                return { excludedSources: [], ...rest } as unknown as DatabaseViewStore;
+            },
         },
     ),
 );

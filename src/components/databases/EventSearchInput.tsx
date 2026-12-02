@@ -14,7 +14,8 @@ export function EventSearchInput({
 }: {
   label: string;
   value?: string;
-  file: string;
+  /** One database, or several whose events are suggested together. */
+  file: string | string[];
   rightSection?: ReactNode;
   withinPortal?: boolean;
   setValue: (val: string | undefined) => void;
@@ -29,17 +30,29 @@ export function EventSearchInput({
       return;
     }
 
-    const res = await query_tournaments(file, {
-      name: val,
-      options: {
-        page: 1,
-        pageSize: 5,
-        skipCount: true,
-        sort: "games_count",
-        direction: "desc",
-      },
-    });
-    setData(res.data);
+    const files = Array.isArray(file) ? file : [file];
+    const results = await Promise.all(
+      files.map((f) =>
+        query_tournaments(f, {
+          name: val,
+          options: {
+            page: 1,
+            pageSize: 5,
+            skipCount: true,
+            sort: "games_count",
+            direction: "desc",
+          },
+        }).catch(() => ({ data: [] as Event[] })),
+      ),
+    );
+    const seen = new Set<string>();
+    setData(
+      results
+        .flatMap((r) => r.data)
+        .sort((a, b) => b.games_count - a.games_count)
+        .filter((e) => !!e.name && !seen.has(e.name) && !!seen.add(e.name))
+        .slice(0, 5),
+    );
   }
   return (
     <Autocomplete

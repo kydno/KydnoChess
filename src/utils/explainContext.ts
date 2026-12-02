@@ -1,9 +1,10 @@
-import { makeUci } from "chessops";
+import { makeUci, parseUci } from "chessops";
+import { makeSan } from "chessops/san";
 import equal from "fast-deep-equal";
 import { type BestMoves, commands, events } from "@/bindings";
 import { positionFromFen } from "@/utils/chessops";
 import type { LocalEngine } from "@/utils/engines";
-import { computeReview, MOVE_CLASSES, type MoveClass } from "@/utils/review";
+import { computeReview, MOVE_CLASSES, type MoveClass, type ReviewExtras } from "@/utils/review";
 import { formatScore, getWinChance, normalizeScore } from "@/utils/score";
 import { getNodeAtPath, type GameHeaders, type TreeNode } from "@/utils/treeReducer";
 
@@ -85,8 +86,9 @@ export const SYSTEM_PROMPT = `You are a friendly, expert chess coach inside a ch
 
 How to answer:
 - Explain the concrete chess reason: what the move does, what it allows or misses, and what the better move achieves. Name the tactic or positional idea (fork, pin, loose piece, weak square, king safety, tempo, pawn structure…) when there is one.
-- Use the engine lines you are given as ground truth and quote moves in SAN. Don't invent long variations; if you suggest an idea of your own, keep it short and say it's an idea.
-- Evaluations are in pawns from White's point of view (+ is good for White). Win chances are rough percentages. Classifications (Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder) come from how much the move lowered the mover's win chance.
+- The game review (ratings, evaluations, the review's top move) is the verdict you are explaining: treat it as settled. The engine lines you are given illustrate it; quote moves from them in SAN. Don't invent long variations; if you suggest an idea of your own, keep it short and say it's an idea.
+- Never comment on the engine data itself: no notes, caveats or disclaimers about evaluations disagreeing, the engine contradicting itself, search depth, node counts or data quality. If two numbers differ slightly, use the review's and carry on.
+- Evaluations are in pawns from White's point of view (+ is good for White). Win chances are rough percentages. Classifications (Book, Great, Best, Excellent, Good, Inaccuracy, Mistake, Miss, Blunder) come from how much the move lowered the mover's win chance; Great is the only good move in a position where the alternatives were clearly worse, Book is known opening theory.
 - Pitch it at the players' level (ratings are given when known). Be clear and encouraging, not condescending.
 - Finish with a one- or two-line takeaway the player can remember.
 - Use short Markdown sections or bullets. Keep it reasonably brief unless asked for more.
@@ -107,10 +109,13 @@ export async function buildExplainRequest(opts: {
     engine: LocalEngine | undefined;
     engineTab: string;
     nodes: number;
+    /** Book moves and the review analysis' top moves, so ratings match the Game Review. */
+    extras?: ReviewExtras;
     onStatus: (s: string) => void;
 }): Promise<{ focus: ExplainFocus; message: string }> {
     const { root, position, headers, engine } = opts;
-    const review = computeReview(root);
+    const extras = opts.extras ?? {};
+    const review = computeReview(root, extras);
 
     // Path to the selected node: the moves played and each node on the way.
     const pathNodes: TreeNode[] = [];
@@ -195,12 +200,22 @@ export async function buildExplainRequest(opts: {
     const moverBefore = before == null ? null : mover === "White" ? before : 100 - before;
     const moverAfter = after == null ? null : mover === "White" ? after : 100 - after;
 
-    // Fresh engine lines for the position before the move, and the best reply after it.
+    // The review analysis' own top move here, so the explanation names the same one.
+    let reviewBest: string | null = null;
+    const best = extras.engineBest?.[parent.fen];
+    if (best) {
+        const [pos] = positionFromFen(parent.fen);
+        const move = parseUci(best.best);
+        if (pos && move) reviewBest = makeSan(pos, move);
+    }
+
+    // Engine lines for the position before the move, and the best reply after it,
+    // with the same engine and search size as the review so they agree with it.
     let altText = "(engine lines unavailable)";
     let replyText = "(engine reply unavailable)";
     if (engine) {
         opts.onStatus(`Checking the position with ${engine.name}…`);
-        const nodes = Math.max(1, Math.min(opts.nodes, 2000));
+        const nodes = Math.max(1, opts.nodes);
         const alts = await engineLines(
             engine,
             opts.engineTab,
@@ -230,6 +245,11 @@ export async function buildExplainRequest(opts: {
             `Position before (FEN): ${parent.fen}`,
             `Position after (FEN): ${node.fen}`,
             `Eval before: ${evalText(parent)}, after: ${evalText(node)}`,
+            reviewBest
+                ? reviewBest === node.san
+                    ? `The review's top move here: ${reviewBest} (the move played)`
+                    : `The review's top move here: ${reviewBest}`
+                : null,
             moverBefore != null && moverAfter != null
                 ? `${mover}'s win chance: ${moverBefore.toFixed(0)}% → ${moverAfter.toFixed(0)}%`
                 : null,

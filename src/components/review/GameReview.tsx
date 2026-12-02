@@ -9,7 +9,13 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
-import { IconStarFilled, IconThumbUpFilled, IconCheck, IconX } from "@tabler/icons-react";
+import {
+  IconBook2,
+  IconCheck,
+  IconStarFilled,
+  IconThumbUpFilled,
+  IconX,
+} from "@tabler/icons-react";
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
@@ -17,6 +23,7 @@ import { useOpenPlayerInDatabase } from "@/components/databases/useOpenPlayerInD
 import { computeReview, MOVE_CLASSES, type MoveClass } from "@/utils/review";
 import AnalysedWith from "./AnalysedWith";
 import EvalGraph from "./EvalGraph";
+import { useReviewExtras } from "./useReviewExtras";
 import { useAtomValue } from "jotai";
 import { activeTabAtom } from "@/state/atoms";
 import { preAnalysisRunningFamily } from "@/state/preAnalysis";
@@ -32,6 +39,8 @@ export function ClassBadge({ cls, size = 22 }: { cls: MoveClass; size?: number }
       <IconCheck size={size * 0.62} stroke={3} />
     ) : cls === "miss" ? (
       <IconX size={size * 0.62} stroke={3} />
+    ) : cls === "book" ? (
+      <IconBook2 size={size * 0.6} stroke={2.4} />
     ) : (
       <span style={{ fontSize: size * 0.48, fontWeight: 800, letterSpacing: -0.5 }}>
         {info.glyph}
@@ -167,18 +176,26 @@ export default function GameReview() {
   const store = useContext(TreeStateContext)!;
   const root = useStore(store, (s) => s.root);
   const headers = useStore(store, (s) => s.headers);
-  const review = useMemo(() => computeReview(root), [root]);
+  const extras = useReviewExtras();
+  const review = useMemo(() => computeReview(root, extras), [root, extras]);
   const goToMove = useStore(store, (s) => s.goToMove);
   const activeTab = useAtomValue(activeTabAtom) ?? "";
   const analysing = useAtomValue(preAnalysisRunningFamily(activeTab));
   const timeLeft = useTimeLeft(review.scoredMoves, review.totalMoves, analysing);
 
-  // Jump to the first move of this class played by `side` (odd plies are White's).
-  function goToFirst(cls: MoveClass, side: "white" | "black") {
-    const p = review.points.find(
+  // Jump to that player's next move of this class after the one you're on
+  // (wrapping round to the first), so repeated clicks step through them.
+  function goToNext(cls: MoveClass, side: "white" | "black") {
+    const matches = review.points.filter(
       (pt) => pt.cls === cls && (pt.ply % 2 === 1) === (side === "white"),
     );
-    if (p) goToMove(p.path);
+    if (matches.length === 0) return;
+    const { position } = store.getState();
+    // Where you are along the game: in a side line, the mainline move it branches from.
+    let currentPly = 0;
+    while (currentPly < position.length && position[currentPly] === 0) currentPly++;
+    const next = matches.find((pt) => pt.ply > currentPly) ?? matches[0];
+    goToMove(next.path);
   }
 
   if (review.totalMoves === 0) return null;
@@ -198,7 +215,7 @@ export default function GameReview() {
             Game Review
           </Text>
         </Group>
-        <AnalysedWith scoredMoves={review.scoredMoves} />
+        <AnalysedWith scoredMoves={review.scoredMoves} totalMoves={review.totalMoves} />
 
         <EvalGraph height={96} />
 
@@ -249,7 +266,7 @@ export default function GameReview() {
                     cursor: count > 0 ? "pointer" : undefined,
                     textDecoration: "none",
                   }}
-                  onClick={count > 0 ? () => goToFirst(m.key, side) : undefined}
+                  onClick={count > 0 ? () => goToNext(m.key, side) : undefined}
                   title={count > 0 ? `Go to ${side}'s first ${m.label.toLowerCase()}` : undefined}
                 >
                   {count}

@@ -95,7 +95,7 @@ function DatabaseInfo({ path, id: _id }: { path: string; id: number }) {
 
   const dbInfo = databases?.find((db) => db.file === path);
   const navigate = useNavigate();
-  const setActiveDatabase = useActiveDatabaseViewStore((store) => store.setDatabase);
+  const showOnlySource = useActiveDatabaseViewStore((store) => store.showOnlySource);
 
   if (isLoading || !dbInfo || dbInfo.type !== "success") {
     return null;
@@ -105,13 +105,12 @@ function DatabaseInfo({ path, id: _id }: { path: string; id: number }) {
       <Box
         className={classes.databaseCard}
         onClick={async () => {
-          await navigate({
-            to: "/databases/$databaseId",
-            params: {
-              databaseId: dbInfo.title,
-            },
-          });
-          setActiveDatabase(dbInfo);
+          // Explore this game's database on its own (the source filter can widen it).
+          showOnlySource(
+            dbInfo.file,
+            (databases ?? []).filter((db) => db.type === "success").map((db) => db.file),
+          );
+          await navigate({ to: "/databases" });
         }}
       >
         <Text tt="uppercase" c="dimmed" fw={700} size="xs">

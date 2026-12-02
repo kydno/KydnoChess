@@ -298,6 +298,7 @@ async fn dispatch(app: AppHandle, cmd: String, a: Value) -> Result<Json<Value>, 
         "get_tournaments" => res(db::get_tournaments(arg(a, "file")?, arg(a, "query")?, st()).await),
         "get_db_info" => res(db::get_db_info(arg(a, "file")?, st()).await),
         "get_games" => res(db::get_games(arg(a, "file")?, arg(a, "query")?, st()).await),
+        "get_games_multi" => res(db::multi::get_games_multi(arg(a, "files")?, arg(a, "query")?, st()).await),
         "search_position" => res(db::search_position(
             arg(a, "file")?, arg(a, "query")?, app.clone(), arg(a, "tabId")?, st(),
         ).await),

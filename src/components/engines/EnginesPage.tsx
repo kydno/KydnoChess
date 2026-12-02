@@ -49,6 +49,7 @@ import {
   type LocalEngine,
   requiredEngineSettings,
 } from "@/utils/engines";
+import { engineElo } from "@/utils/lc0Networks";
 import { unwrap } from "@/utils/unwrap";
 import ConfirmModal from "../common/ConfirmModal";
 import GenericCard from "../common/GenericCard";
@@ -87,7 +88,7 @@ export default function EnginesPage() {
         item.type,
         item.type === "local" ? item.path : "",
         item.type === "local" ? (item.version ?? "") : "",
-        item.type === "local" && item.elo ? item.elo.toString() : "",
+        item.type === "local" ? (engineElo(item)?.toString() ?? "") : "",
       ];
 
       return values.some((value) => value.toLowerCase().includes(normalizedSearch));
@@ -130,7 +131,8 @@ export default function EnginesPage() {
                       ? [
                           {
                             label: "ELO",
-                            value: item.elo ? item.elo.toString() : "??",
+                            // Known Lc0 networks get their Elo from the table (display only).
+                            value: engineElo(item)?.toString() ?? "??",
                           },
                         ]
                       : [{ label: "Type", value: "Cloud" }];
@@ -386,7 +388,7 @@ function EngineSettings({
                 label="ELO"
                 value={engine.elo || undefined}
                 min={0}
-                placeholder={t("Common.Unknown")}
+                placeholder={engineElo({ ...engine, elo: null })?.toString() ?? t("Common.Unknown")}
                 onChange={(v) =>
                   setEngine({
                     ...engine,

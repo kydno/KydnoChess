@@ -3,6 +3,7 @@ import type { Score } from "@/bindings";
 import { preAnalysisRunningFamily } from "@/state/preAnalysis";
 import { useOpenPlayerInDatabase } from "@/components/databases/useOpenPlayerInDatabase";
 import { classifyAt } from "@/utils/review";
+import { useReviewExtras } from "@/components/review/useReviewExtras";
 import {
   ActionIcon,
   Box,
@@ -136,11 +137,12 @@ function Board({
   const root = useStore(store, (s) => s.root);
   const position = useStore(store, (s) => s.position);
   // Game Review class of the move just played (analysis only — not live games or practice).
+  const reviewExtras = useReviewExtras();
   const reviewClass = useMemo(() => {
     if (gameEval !== undefined || practicing) return null;
     // Any move in the tree, so side lines get rated too once both evals exist.
-    return classifyAt(root, position);
-  }, [root, position, gameEval, practicing]);
+    return classifyAt(root, position, reviewExtras);
+  }, [root, position, gameEval, practicing, reviewExtras]);
   const rootFen = useStore(store, (s) => s.root.fen);
   const moves = useStore(
     store,

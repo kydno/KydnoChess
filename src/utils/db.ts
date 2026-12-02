@@ -17,6 +17,7 @@ import {
 } from "@/bindings";
 import type { LocalOptions } from "@/components/panels/database/DatabasePanel";
 import { getDatabasesDir } from "@/utils/directories";
+import { type Sourced, sourcedKey } from "./mergeSources";
 import { unwrap } from "./unwrap";
 
 export type SuccessDatabaseInfo = Extract<DatabaseInfo, { type: "success" }>;
@@ -49,6 +50,26 @@ export async function query_games(
     query: GameQuery,
 ): Promise<QueryResponse<NormalizedGame[]>> {
     return unwrap(await commands.getGames(db, normalizeGameQuery(query)));
+}
+
+/**
+ * Games from several databases as one sorted, paged list. Each game keeps
+ * its own database's id; `source` says which database that is.
+ */
+export async function query_games_multi(
+    files: string[],
+    query: GameQuery,
+): Promise<QueryResponse<Sourced<NormalizedGame>[]>> {
+    if (files.length === 0) return { data: [], count: 0 };
+    const res = unwrap(await commands.getGamesMulti(files, normalizeGameQuery(query)));
+    return {
+        data: res.data.map((game, i) => ({
+            ...game,
+            source: res.sources[i],
+            rowKey: sourcedKey(res.sources[i], game.id),
+        })),
+        count: res.count,
+    };
 }
 
 export function normalizeGameQuery(query: GameQuery): GameQuery {

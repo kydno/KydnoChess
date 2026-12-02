@@ -1,4 +1,4 @@
-import type { Color } from "chessops";
+import { type Color, makeUci } from "chessops";
 import type { Score } from "@/bindings";
 import { positionFromFen } from "@/utils/chessops";
 import { getWinChance, normalizeScore } from "@/utils/score";
@@ -10,9 +10,11 @@ import type { TreeNode } from "@/utils/treeReducer";
  */
 
 export type MoveClass =
+    | "great"
     | "best"
     | "excellent"
     | "good"
+    | "book"
     | "inaccuracy"
     | "mistake"
     | "miss"
@@ -25,9 +27,11 @@ export const MOVE_CLASSES: {
     /** short glyph shown in the round badge when there's no icon */
     glyph: string;
 }[] = [
+    { key: "great", label: "Great", color: "#5c8bb0", glyph: "!" },
     { key: "best", label: "Best", color: "#81b64c", glyph: "★" },
     { key: "excellent", label: "Excellent", color: "#96bc4b", glyph: "👍" },
     { key: "good", label: "Good", color: "#96af8b", glyph: "✓" },
+    { key: "book", label: "Book", color: "#a88865", glyph: "≡" },
     { key: "inaccuracy", label: "Inaccuracy", color: "#f7c631", glyph: "?!" },
     { key: "mistake", label: "Mistake", color: "#ffa459", glyph: "?" },
     { key: "miss", label: "Miss", color: "#ff7769", glyph: "✕" },
@@ -60,9 +64,11 @@ export type GameReview = {
 };
 
 const emptyCounts = (): Record<MoveClass, number> => ({
+    great: 0,
     best: 0,
     excellent: 0,
     good: 0,
+    book: 0,
     inaccuracy: 0,
     mistake: 0,
     miss: 0,
@@ -79,10 +85,51 @@ function whiteWinOf(node: TreeNode): number | null {
     return null;
 }
 
-function classify(loss: number, opponentJustErred: boolean): MoveClass {
-    if (opponentJustErred && loss >= 5 && loss <= 20) return "miss";
-    if (loss <= 1) return "best";
-    if (loss <= 2.5) return "excellent";
+/**
+ * What the background analysis found for one position: the engine's top move
+ * and its second-best line (MultiPV 2), keyed by the position's FEN.
+ */
+export type EngineBest = { best: string; second: Score | null };
+
+/** Optional extra knowledge that makes the review more like chess.com's. */
+export type ReviewExtras = {
+    /** Plies from the start that follow known opening theory ("Book"). */
+    bookPlies?: number;
+    /** Engine top move (and runner-up) per position FEN, from the analysis. */
+    engineBest?: Record<string, EngineBest>;
+};
+
+type MoveContext = {
+    loss: number;
+    opponentJustErred: boolean;
+    /** Mover's win chance before the move. */
+    before: number;
+    isBook: boolean;
+    playedUci: string | null;
+    engine: EngineBest | undefined;
+    mover: Color;
+};
+
+function classify(ctx: MoveContext): MoveClass {
+    const { loss, engine } = ctx;
+    if (ctx.isBook && loss <= 5) return "book";
+    if (ctx.opponentJustErred && loss >= 5 && loss <= 20) return "miss";
+    if (engine && ctx.playedUci) {
+        if (ctx.playedUci === engine.best) {
+            // The only good move: the runner-up is much worse, in a position
+            // that isn't already decided either way.
+            if (engine.second && ctx.before > 10 && ctx.before < 90) {
+                const secondWin = getWinChance(normalizeScore(engine.second.value, ctx.mover));
+                if (ctx.before - secondWin >= 10) return "great";
+            }
+            return "best";
+        }
+        // Not the engine's choice: at most Excellent, however close.
+        if (loss <= 2.5) return "excellent";
+    } else {
+        if (loss <= 1) return "best";
+        if (loss <= 2.5) return "excellent";
+    }
     if (loss <= 5) return "good";
     if (loss <= 10) return "inaccuracy";
     if (loss <= 20) return "mistake";
@@ -94,7 +141,7 @@ function moveAccuracy(loss: number): number {
     return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
 }
 
-export function computeReview(root: TreeNode): GameReview {
+export function computeReview(root: TreeNode, extras: ReviewExtras = {}): GameReview {
     const nodes: { node: TreeNode; path: number[] }[] = [];
     let node = root;
     let path: number[] = [];
@@ -125,7 +172,16 @@ export function computeReview(root: TreeNode): GameReview {
             const before = mover === "white" ? prevWin : 100 - prevWin;
             const after = mover === "white" ? win : 100 - win;
             const loss = Math.max(0, before - after);
-            cls = classify(loss, prevLoss >= 10);
+            const parent = nodes[i - 1].node;
+            cls = classify({
+                loss,
+                opponentJustErred: prevLoss >= 10,
+                before,
+                isBook: node.halfMoves <= (extras.bookPlies ?? 0),
+                playedUci: node.move ? makeUci(node.move) : null,
+                engine: extras.engineBest?.[parent.fen],
+                mover,
+            });
             (mover === "white" ? white : black).counts[cls]++;
             accs[mover].push(moveAccuracy(loss));
             prevLoss = loss;
@@ -169,7 +225,11 @@ function moveLoss(parent: TreeNode, node: TreeNode): number | null {
  * side line the user is exploring). Same rules as `computeReview`: it needs
  * the evals before and after the move, and the previous move's loss for "miss".
  */
-export function classifyAt(root: TreeNode, path: number[]): MoveClass | null {
+export function classifyAt(
+    root: TreeNode,
+    path: number[],
+    extras: ReviewExtras = {},
+): MoveClass | null {
     if (path.length === 0) return null;
     const chain: TreeNode[] = [root];
     let n = root;
@@ -184,5 +244,17 @@ export function classifyAt(root: TreeNode, path: number[]): MoveClass | null {
     if (loss === null) return null;
     const grand = chain.length >= 3 ? chain[chain.length - 3] : null;
     const prevLoss = grand ? (moveLoss(grand, parent) ?? 0) : 0;
-    return classify(loss, prevLoss >= 10);
+    const mover: Color = node.halfMoves % 2 === 1 ? "white" : "black";
+    const parentWin = whiteWinOf(parent) ?? 50;
+    const onMainline = path.every((i) => i === 0);
+    return classify({
+        loss,
+        opponentJustErred: prevLoss >= 10,
+        before: mover === "white" ? parentWin : 100 - parentWin,
+        // Book only along the game itself; side lines are judged on their merits.
+        isBook: onMainline && node.halfMoves <= (extras.bookPlies ?? 0),
+        playedUci: node.move ? makeUci(node.move) : null,
+        engine: extras.engineBest?.[parent.fen],
+        mover,
+    });
 }

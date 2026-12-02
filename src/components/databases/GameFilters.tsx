@@ -18,6 +18,7 @@ import { IconCheck, IconChevronDown, IconSearch, IconX } from "@tabler/icons-rea
 import dayjs from "dayjs";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useMyNames } from "./useMyNames";
 import type { GameQuery, Outcome, Sides } from "@/bindings";
 import { EventSearchInput } from "./EventSearchInput";
 import { PlayerSearchInput } from "./PlayerSearchInput";
@@ -105,7 +106,8 @@ function FilterDropdown({
 export interface GameFiltersProps {
   query: GameQuery;
   setQuery: (query: GameQuery) => void;
-  file: string;
+  /** Database(s) the player and event suggestions come from. */
+  file: string | string[];
   hidePositionSearch?: boolean;
   alwaysExpanded?: boolean;
   totalCount?: number;
@@ -157,10 +159,20 @@ export function GameFilters({
       query.position
     );
 
+  // When Player 1 is you, say so: "You" / "Your Elo" and "Opponent" / "Opponent Elo".
+  const myNames = useMyNames();
+  const youAreP1 = !!query.player1 && myNames.has(query.player1.toLowerCase());
+  const p1EloLabel = youAreP1
+    ? t("Databases.Game.Filters.YourElo")
+    : t("Databases.Game.Filters.PlayerOneElo");
+  const p2EloLabel = youAreP1
+    ? t("Databases.Game.Filters.OpponentElo")
+    : t("Databases.Game.Filters.PlayerTwoElo");
+
   const players = (
     <SimpleGrid cols={alwaysExpanded ? { base: 1, md: 2 } : 1} style={{ flex: 1 }}>
       <PlayerSearchInput
-        label={t("Databases.Player.One")}
+        label={youAreP1 ? t("Databases.Player.You") : t("Databases.Player.One")}
         value={query?.player1 ?? undefined}
         setValue={(value) => setQuery({ ...query, player1: value })}
         rightSection={
@@ -175,7 +187,7 @@ export function GameFilters({
         file={file}
       />
       <PlayerSearchInput
-        label={t("Databases.Player.Two")}
+        label={youAreP1 ? t("Databases.Player.Opponent") : t("Databases.Player.Two")}
         value={query?.player2 ?? undefined}
         setValue={(value) => setQuery({ ...query, player2: value })}
         rightSection={
@@ -193,7 +205,7 @@ export function GameFilters({
   );
   const ratings = (
     <SimpleGrid cols={alwaysExpanded ? { base: 1, md: 2 } : 1} mb="md" spacing="xl">
-      <InputWrapper label={t("Databases.Game.Filters.PlayerOneElo")}>
+      <InputWrapper label={p1EloLabel}>
         <RatingSlider
           step={10}
           min={0}
@@ -204,12 +216,12 @@ export function GameFilters({
             { value: 3000, label: "3k" },
           ]}
           value={query.range1 ?? [0, 3000]}
-          thumbFromLabel={`${t("Databases.Game.Filters.PlayerOneElo")} — ${t("Common.From")}`}
-          thumbToLabel={`${t("Databases.Game.Filters.PlayerOneElo")} — ${t("Common.To")}`}
+          thumbFromLabel={`${p1EloLabel} — ${t("Common.From")}`}
+          thumbToLabel={`${p1EloLabel} — ${t("Common.To")}`}
           onChangeEnd={(value) => setQuery({ ...query, range1: value as [number, number] })}
         />
       </InputWrapper>
-      <InputWrapper label={t("Databases.Game.Filters.PlayerTwoElo")}>
+      <InputWrapper label={p2EloLabel}>
         <RatingSlider
           step={10}
           min={0}
@@ -220,8 +232,8 @@ export function GameFilters({
             { value: 3000, label: "3k" },
           ]}
           value={query.range2 ?? [0, 3000]}
-          thumbFromLabel={`${t("Databases.Game.Filters.PlayerTwoElo")} — ${t("Common.From")}`}
-          thumbToLabel={`${t("Databases.Game.Filters.PlayerTwoElo")} — ${t("Common.To")}`}
+          thumbFromLabel={`${p2EloLabel} — ${t("Common.From")}`}
+          thumbToLabel={`${p2EloLabel} — ${t("Common.To")}`}
           onChangeEnd={(value) => setQuery({ ...query, range2: value as [number, number] })}
         />
       </InputWrapper>

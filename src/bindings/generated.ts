@@ -323,6 +323,18 @@ async deleteCollection(file: string, ids: number[]) : Promise<Result<bigint, str
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Games matching `query` from all `files`, sorted and paged as one list.
+ * `count` is the total number of matches across all files.
+ */
+async getGamesMulti(files: string[], query: GameQuery) : Promise<Result<MultiGamesResponse, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_games_multi", { files, query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async authenticate(username: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("authenticate", { username }) };
@@ -542,6 +554,11 @@ export type GameState = { gameId: string; status: GameStatus; initialFen: string
 export type GameStatus = "playing" | { finished: { result: GameResult } }
 export type GoMode = { t: "PlayersTime"; c: PlayersTime } | { t: "Depth"; c: number } | { t: "Time"; c: number } | { t: "Nodes"; c: number } | { t: "Infinite" }
 export type MoveAnalysis = { best: BestMoves[]; novelty: boolean; is_sacrifice: boolean }
+export type MultiGamesResponse = { data: NormalizedGame[]; 
+/**
+ * `sources[i]` is the database file `data[i]` comes from.
+ */
+sources: string[]; count: number | null }
 export type NormalizedGame = { id: number; fen: string; event: string; site: string; date?: string | null; time?: string | null; round?: string | null; white: string; white_elo?: number | null; black: string; black_elo?: number | null; result: Outcome; ply_count?: number | null; moves: string; time_control?: string | null; other?: Partial<{ [key in string]: string }> | null }
 export type OpeningBookConfig = { path: string; maxPly?: bigint }
 export type OutOpening = { name: string; fen: string }

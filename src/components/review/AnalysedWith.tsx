@@ -1,4 +1,4 @@
-import { Group, Text, UnstyledButton } from "@mantine/core";
+import { Group, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { useContext, useEffect, useState } from "react";
 import { useStore } from "zustand";
@@ -7,18 +7,29 @@ import { activeTabAtom, enginesAtom } from "@/state/atoms";
 import { engineDefaultsAtom } from "@/state/engineDefaults";
 import {
   analysedByFamily,
+  engineBestFamily,
+  preAnalysisRequestedFamily,
   preAnalysisRunningFamily,
+  preAnalysisStoppedFamily,
   reanalyseNonceFamily,
 } from "@/state/preAnalysis";
+import { suggestedNodes } from "@/utils/lc0Networks";
 
 const nodesLabel = (n: number) => `${n.toLocaleString()} ${n === 1 ? "node" : "nodes"}`;
 
 /**
  * Under the Game Review title: which engine (and how many nodes) produced the
  * evaluations, then "Analyze again", which re-runs the background analysis with the
- * current default analysis engine — or, if that hasn't changed, says so in red.
+ * current default analysis engine — or, if that hasn't changed, says so in red
+ * (a stopped, unfinished run just resumes). While it runs, "Stop analysis".
  */
-export default function AnalysedWith({ scoredMoves }: { scoredMoves: number }) {
+export default function AnalysedWith({
+  scoredMoves,
+  totalMoves,
+}: {
+  scoredMoves: number;
+  totalMoves: number;
+}) {
   const store = useContext(TreeStateContext)!;
   const result = useStore(store, (s) => s.headers.result);
   const hasGame = useStore(store, (s) => (s.root.children[0]?.children.length ?? 0) > 0);
@@ -27,6 +38,9 @@ export default function AnalysedWith({ scoredMoves }: { scoredMoves: number }) {
   const [analysedBy, setAnalysedBy] = useAtom(analysedByFamily(tab));
   const running = useAtomValue(preAnalysisRunningFamily(tab));
   const setNonce = useSetAtom(reanalyseNonceFamily(tab));
+  const setEngineBest = useSetAtom(engineBestFamily(tab));
+  const [stopped, setStopped] = useAtom(preAnalysisStoppedFamily(tab));
+  const setRequested = useSetAtom(preAnalysisRequestedFamily(tab));
   const current = useAtomValue(engineDefaultsAtom).analysis;
   const engines = useAtomValue(enginesAtom);
   const currentEngine = (engines ?? []).find((e) => e.id === current.engineId);
@@ -54,31 +68,76 @@ export default function AnalysedWith({ scoredMoves }: { scoredMoves: number }) {
   } else if (scoredMoves > 0) {
     // From the game file, an earlier session or live analysis.
     source = "Evaluations from earlier analysis";
+  } else if (canReanalyse) {
+    source = "Not analysed yet";
   }
   if (!source) return null;
+
+  // Far fewer nodes than suggested for this network: ratings can be off, so say so.
+  const usedEngineId = analysedBy?.engineId ?? (running ? current.engineId : null);
+  const usedNodes = analysedBy?.nodes ?? current.nodes;
+  const usedEngine = (engines ?? []).find((e) => e.id === usedEngineId);
+  const suggestion = usedEngine ? suggestedNodes(usedEngine, "analysis") : null;
+  const lowNodes = suggestion != null && usedNodes < suggestion / 4;
+
+  const sameDefault =
+    !!analysedBy && analysedBy.engineId === current.engineId && analysedBy.nodes === current.nodes;
+  const nothingYet = !analysedBy && scoredMoves === 0;
+  const unfinished = scoredMoves < totalMoves;
+  const actionLabel = nothingYet
+    ? "Analyze game"
+    : sameDefault && unfinished && stopped
+      ? "Continue analysis"
+      : "Analyze again";
 
   function reanalyse() {
     if (!current.engineId || !currentEngine) {
       setError("Choose a default analysis engine in Settings → Engine Defaults first");
       return;
     }
-    if (analysedBy && analysedBy.engineId === current.engineId && analysedBy.nodes === current.nodes) {
+    // Nothing analysed yet, or a stopped/unfinished run with the same
+    // settings: (re)start from where it is, keeping what's already done.
+    if (nothingYet || (sameDefault && unfinished)) {
+      setError(null);
+      setStopped(false);
+      setRequested(true);
+      return;
+    }
+    if (sameDefault) {
       setError(
         "Already analysed with your default — change the engine or nodes in Settings → Engine Defaults",
       );
       return;
     }
     setError(null);
+    setStopped(false);
+    setRequested(true);
     setAnalysedBy(null);
+    setEngineBest({});
     clearMainlineScores();
     setNonce((n) => n + 1);
   }
+
+  const stop = () => {
+    setError(null);
+    setStopped(true);
+  };
 
   return (
     <Group justify="center" gap={6} mt={-6} wrap="wrap">
       <Text fz="xs" c="dimmed">
         {source}
       </Text>
+      {lowNodes && (
+        <Tooltip
+          label={`Fewer nodes than suggested (${suggestion?.toLocaleString()}) — some ratings may be off`}
+          openDelay={300}
+        >
+          <Text fz="xs" c="yellow.7">
+            low nodes
+          </Text>
+        </Tooltip>
+      )}
       {canReanalyse && (
         <>
           <Text fz="xs" c="dimmed">
@@ -89,8 +148,18 @@ export default function AnalysedWith({ scoredMoves }: { scoredMoves: number }) {
             className={error ? "reanalyse-link reanalyse-error" : "reanalyse-link"}
             fz="xs"
           >
-            {error ?? "Analyze again"}
+            {error ?? actionLabel}
           </UnstyledButton>
+          {running && !error && (
+            <>
+              <Text fz="xs" c="dimmed">
+                ·
+              </Text>
+              <UnstyledButton onClick={stop} className="reanalyse-link" fz="xs">
+                Stop analysis
+              </UnstyledButton>
+            </>
+          )}
         </>
       )}
     </Group>

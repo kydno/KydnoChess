@@ -1,4 +1,4 @@
-import { Center, Text } from "@mantine/core";
+import { Center, Text, Tooltip } from "@mantine/core";
 import { useDebouncedValue, useHotkeys } from "@mantine/hooks";
 import { useNavigate } from "@tanstack/react-router";
 import { useAtom, useSetAtom } from "jotai";
@@ -9,24 +9,29 @@ import useSWR from "swr";
 import { useStore } from "zustand";
 import type { GameSort, NormalizedGame } from "@/bindings";
 import { activeTabAtom, tabsAtom } from "@/state/atoms";
-import { getDatabases, query_games } from "@/utils/db";
+import { query_games_multi } from "@/utils/db";
+import type { Sourced } from "@/utils/mergeSources";
 import { createTab } from "@/utils/tabs";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import GameCard from "./GameCard";
 import GridLayout from "./GridLayout";
 import { GameFilters } from "./GameFilters";
 import classes from "./styles.module.css";
+import { useExplorerSources } from "./useExplorerSources";
 import { useGameCollection } from "./useGameCollection";
+
+type Row = Sourced<NormalizedGame>;
 
 function GameTable() {
   const { t } = useTranslation();
   const store = useContext(DatabaseViewStateContext)!;
 
-  const file = useStore(store, (s) => s.database?.file)!;
-  const initialTotalCount = useStore(store, (s) => s.database?.game_count);
-  const { data: databases } = useSWR(file ? "databases" : null, getDatabases);
-  const database = databases?.find((database) => database.file === file);
-  const totalCount = database?.type === "success" ? database.game_count : initialTotalCount;
+  // Games from every selected database, sorted and paged as one list.
+  const sources = useExplorerSources();
+  const files = sources.activeFiles;
+  const totalCount = sources.active.reduce((sum, db) => sum + db.game_count, 0);
+  // Selecting, exporting, copying and deleting work on one database at a time.
+  const collectionFile = files.length === 1 ? files[0] : "";
   const query = useStore(store, (s) => s.games.query);
   const setQuery = useStore(store, (s) => s.setGamesQuery);
   const selectedGame = useStore(store, (s) => s.games.selectedGame);
@@ -38,14 +43,17 @@ function GameTable() {
   const setActiveTab = useSetAtom(activeTabAtom);
 
   const [debouncedQuery] = useDebouncedValue(query, 200);
-  const { data, error, isLoading, mutate } = useSWR(["games", file, debouncedQuery], () =>
-    query_games(file, debouncedQuery),
+  // Flat key: refresh after collection actions matches "games", and compacting
+  // a database matches its file path.
+  const { data, error, isLoading, mutate } = useSWR(
+    sources.isLoading ? null : ["games", debouncedQuery, sources.version, ...files],
+    () => query_games_multi(files, debouncedQuery),
   );
 
-  const games = data?.data ?? [];
+  const games: Row[] = data?.data ?? [];
   const count = data?.count;
   const collection = useGameCollection(
-    file,
+    collectionFile,
     query,
     games,
     isLoading || query !== debouncedQuery,
@@ -88,18 +96,29 @@ function GameTable() {
       compactSearch
       search={
         <GameFilters
-          actions={collection.toolbar}
+          actions={
+            files.length > 1 ? (
+              <Tooltip label={t("Databases.Explorer.OneSourceForSelection")} withArrow>
+                <Text size="xs" c="dimmed">
+                  {t("Databases.Explorer.SelectionHint")}
+                </Text>
+              </Tooltip>
+            ) : (
+              collection.toolbar
+            )
+          }
           query={query}
           setQuery={setQuery}
-          file={file}
+          file={files}
           totalCount={totalCount}
           matchingCount={count ?? undefined}
           loading={isLoading || query !== debouncedQuery}
         />
       }
       table={
-        <DataTable<NormalizedGame>
+        <DataTable<Row>
           {...collection.selectionProps}
+          idAccessor="rowKey"
           withTableBorder
           highlightOnHover
           records={games}
@@ -116,7 +135,7 @@ function GameTable() {
               headers: record,
               gameOrigin: {
                 kind: "database",
-                database: file,
+                database: record.source,
                 gameId: record.id,
               },
             });
@@ -159,12 +178,24 @@ function GameTable() {
             { accessor: "event", noWrap: true },
             { accessor: "ply_count", title: "Plies", sortable: true },
             { accessor: "site", noWrap: true },
+            ...(sources.all.length > 1
+              ? [
+                  {
+                    accessor: "source",
+                    title: t("Databases.Explorer.Source"),
+                    noWrap: true,
+                    render: ({ source }: Row) => sources.titleOf(source),
+                  },
+                ]
+              : []),
           ]}
           rowClassName={(_, i) => (i === selectedGame ? classes.selected : "")}
           noRecordsText={
             error
               ? `${t("Common.Error")}: ${error instanceof Error ? error.message : String(error)}`
-              : "No games found"
+              : files.length === 0 && !sources.isLoading
+                ? t("Databases.Explorer.NoSources")
+                : "No games found"
           }
           totalRecords={count!}
           recordsPerPage={query.options?.pageSize ?? 25}
@@ -206,7 +237,7 @@ function GameTable() {
       }
       preview={
         selectedGame !== undefined && selectedGame !== null && games[selectedGame] ? (
-          <GameCard game={games[selectedGame]} file={file} mutate={mutate} />
+          <GameCard game={games[selectedGame]} file={games[selectedGame].source} mutate={mutate} />
         ) : (
           <Center h="100%">
             <Text>{t("Databases.Game.NoSelection")}</Text>

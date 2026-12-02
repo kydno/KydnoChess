@@ -1,6 +1,18 @@
-import { ActionIcon, Box, Group, Stack, Tabs, Title } from "@mantine/core";
-import { IconArrowBackUp, IconChess, IconTrophy, IconUser } from "@tabler/icons-react";
-import { Link } from "@tanstack/react-router";
+import {
+  Box,
+  Button,
+  Center,
+  Chip,
+  Group,
+  Loader,
+  Stack,
+  Tabs,
+  Text,
+  ThemeIcon,
+  Title,
+} from "@mantine/core";
+import { IconChess, IconDatabase, IconSettings, IconTrophy, IconUser } from "@tabler/icons-react";
+import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import GameTable from "@/components/databases/GameTable";
 import PlayerTable from "@/components/databases/PlayerTable";
@@ -9,30 +21,124 @@ import {
   type DatabaseViewStore,
   useActiveDatabaseViewStore,
 } from "@/state/store/database";
+import type { SuccessDatabaseInfo } from "@/utils/db";
+import { formatNumber } from "@/utils/format";
+import LichessLogo from "../home/LichessLogo";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import TournamentTable from "./TournamentTable";
+import { useExplorerSources } from "./useExplorerSources";
 
+/** Account imports are saved as "<user>_chesscom.duckdb" / "<user>_lichess.duckdb". */
+function SourceIcon({ db }: { db: SuccessDatabaseInfo }) {
+  const name = db.filename.toLowerCase();
+  if (name.endsWith("_chesscom.duckdb")) {
+    return <img width={14} height={14} src="/chesscom.png" alt="" />;
+  }
+  if (name.endsWith("_lichess.duckdb")) {
+    return (
+      <Box w={14} h={14} style={{ display: "inline-block" }}>
+        <Box w={30} h={30} style={{ transform: "scale(0.4667)", transformOrigin: "top left" }}>
+          <LichessLogo />
+        </Box>
+      </Box>
+    );
+  }
+  return <IconDatabase size={14} />;
+}
+
+/**
+ * One chip per database. Every database is shown unless unticked here, so a
+ * new import (Accounts or Files → Databases) simply adds a chip.
+ */
+function SourceFilter() {
+  const { t } = useTranslation();
+  const { all } = useExplorerSources();
+  const excluded = useActiveDatabaseViewStore((s) => s.excludedSources);
+  const setExcluded = useActiveDatabaseViewStore((s) => s.setExcludedSources);
+  const allShown = all.every((db) => !excluded.includes(db.file));
+
+  // One database needs no filter, unless it is the one filtered out.
+  if (all.length < 2 && allShown) return null;
+
+  return (
+    <Group gap={6} wrap="wrap" aria-label={t("Databases.Explorer.Sources")} role="group">
+      <Text size="sm" c="dimmed" mr={4}>
+        {t("Databases.Explorer.Sources")}
+      </Text>
+      <Chip size="sm" variant="outline" checked={allShown} onChange={() => setExcluded([])}>
+        {t("Databases.Explorer.AllSources")}
+      </Chip>
+      {all.map((db) => {
+        const shown = !excluded.includes(db.file);
+        return (
+          <Chip
+            key={db.file}
+            size="sm"
+            variant="outline"
+            checked={shown}
+            onChange={() =>
+              setExcluded(
+                shown ? [...excluded, db.file] : excluded.filter((file) => file !== db.file),
+              )
+            }
+          >
+            <Group gap={6} wrap="nowrap" component="span">
+              <SourceIcon db={db} />
+              <span>{db.title}</span>
+              <Text span size="xs" c="dimmed">
+                {formatNumber(db.game_count)}
+              </Text>
+            </Group>
+          </Chip>
+        );
+      })}
+    </Group>
+  );
+}
+
+/**
+ * Databases: every database's games, players and events in one explorer,
+ * filtered by source. Adding and managing databases lives in Files → Databases.
+ */
 function DatabaseView() {
   const { t } = useTranslation();
-  const database = useActiveDatabaseViewStore((s) => s.database);
-  const databaseTitle = useActiveDatabaseViewStore((s) => s.database?.title)!;
   const mode = useActiveDatabaseViewStore((s) => s.activeTab);
-  const clearDatabase = useActiveDatabaseViewStore((s) => s.clearDatabase);
   const setActiveTab = useActiveDatabaseViewStore((s) => s.setActiveTab);
+  const { all, isLoading } = useExplorerSources();
+  const navigate = useNavigate();
 
   return (
     <Box p="sm" h="100%">
-      {database && (
-        <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
-          <Stack h="100%" style={{ overflow: "hidden" }}>
-            <Group align="center">
-              <Link onClick={() => clearDatabase()} to={"/databases"}>
-                <ActionIcon variant="default">
-                  <IconArrowBackUp size="1rem" />
-                </ActionIcon>
-              </Link>
-              <Title>{databaseTitle}</Title>
-            </Group>
+      <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
+        <Stack h="100%" style={{ overflow: "hidden" }}>
+          <Group justify="space-between" wrap="nowrap">
+            <Title>{t("Databases.Title")}</Title>
+            <Button
+              onClick={() => void navigate({ to: "/files", search: { filter: "databases" } })}
+              variant="default"
+              size="xs"
+              leftSection={<IconSettings size="1rem" />}
+            >
+              {t("Databases.Explorer.Manage")}
+            </Button>
+          </Group>
+          <SourceFilter />
+          {isLoading && all.length === 0 ? (
+            <Center flex={1}>
+              <Loader />
+            </Center>
+          ) : all.length === 0 ? (
+            <Center flex={1}>
+              <Stack align="center" gap="sm" maw={420}>
+                <ThemeIcon size={80} radius="100%" variant="light" color="gray">
+                  <IconDatabase size={40} />
+                </ThemeIcon>
+                <Text c="dimmed" fw={500} ta="center">
+                  {t("Databases.Explorer.Empty")}
+                </Text>
+              </Stack>
+            </Center>
+          ) : (
             <Tabs
               value={mode}
               onChange={(value) =>
@@ -66,9 +172,9 @@ function DatabaseView() {
                 <TournamentTable />
               </Tabs.Panel>
             </Tabs>
-          </Stack>
-        </DatabaseViewStateContext.Provider>
-      )}
+          )}
+        </Stack>
+      </DatabaseViewStateContext.Provider>
     </Box>
   );
 }

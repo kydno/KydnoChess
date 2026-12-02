@@ -1,6 +1,7 @@
 import { Select } from "@mantine/core";
 import { useAtomValue } from "jotai";
 import { useEffect } from "react";
+import { engineSelectOptions } from "@/components/engines/engineSelectOptions";
 import { enginesAtom } from "@/state/atoms";
 import type { LocalEngine } from "@/utils/engines";
 
@@ -31,10 +32,7 @@ export function EnginesSelect({
   return (
     <Select
       allowDeselect={false}
-      data={engines?.map((engine) => ({
-        label: engine.name,
-        value: engine.id,
-      }))}
+      {...engineSelectOptions(engines)}
       value={engine?.id ?? ""}
       onChange={(e) => {
         setEngine(engines.find((engine) => engine.id === e) ?? null);

@@ -8,7 +8,6 @@ import {
   Checkbox,
   Divider,
   Group,
-  Input,
   Loader,
   Paper,
   Rating,
@@ -24,41 +23,54 @@ import {
   Tooltip,
 } from "@mantine/core";
 import { useDebouncedValue, useToggle } from "@mantine/hooks";
-import { IconArrowRight, IconDatabase, IconPlus, IconSearch } from "@tabler/icons-react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { IconArrowRight, IconDatabase, IconPlus } from "@tabler/icons-react";
+import { useNavigate } from "@tanstack/react-router";
 import { basename } from "@tauri-apps/api/path";
 import { open as openDialog, save } from "@tauri-apps/plugin-dialog";
 import { exists } from "@tauri-apps/plugin-fs";
 import { useAtom, useAtomValue } from "jotai";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR, { useSWRConfig } from "swr";
 import type { DatabaseInfo } from "@/bindings";
 import { commands } from "@/bindings";
-import {
-  databaseConversionStateAtom,
-  storedDatabasesDirAtom,
-  storedReferenceDbAtom,
-  tabsAtom,
-} from "@/state/atoms";
+import { databaseConversionStateAtom, storedReferenceDbAtom, tabsAtom } from "@/state/atoms";
 import { useActiveDatabaseViewStore } from "@/state/store/database";
 import { getDatabases, type SuccessDatabaseInfo } from "@/utils/db";
 import { formatBytes, formatNumber } from "@/utils/format";
 import { unwrap } from "@/utils/unwrap";
 import ConfirmModal from "../common/ConfirmModal";
 import GenericCard from "../common/GenericCard";
-import OpenFolderButton from "../common/OpenFolderButton";
 import AddDatabase from "./AddDatabase";
 import { PlayerSearchInput } from "./PlayerSearchInput";
 
-export default function DatabasesPage() {
+/**
+ * Files → Databases: the list of databases (add, import, favourite as the
+ * reference database) with a details panel. Opening one shows it in the
+ * Databases explorer.
+ *
+ * `searchInput` and `filterChips` are the Files page's own controls, so the
+ * list sits in the same frame as the files. Its selection is separate from the
+ * file selection, so file actions (Delete key) never reach a database.
+ */
+export function DatabaseManager({
+  search,
+  searchInput,
+  filterChips,
+  initialSelected = null,
+}: {
+  search: string;
+  searchInput: ReactNode;
+  filterChips: ReactNode;
+  /** Database file to show selected when the list opens (e.g. picked on the Files page). */
+  initialSelected?: string | null;
+}) {
   const { t } = useTranslation();
 
   const { data: databases, isLoading, mutate } = useSWR("databases", () => getDatabases());
 
   const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialSelected);
   const [referenceDatabase, setReferenceDatabase] = useAtom(storedReferenceDbAtom);
   const [conversionState, setConversionState] = useAtom(databaseConversionStateAtom);
   const selectedDatabase = useMemo(
@@ -92,9 +104,17 @@ export default function DatabasesPage() {
     });
   }, [visibleDatabases, search]);
   const hasSearch = search.trim().length > 0;
-  const [databaseDir] = useAtom(storedDatabasesDirAtom);
-  // const [, setStorageSelected] = useAtom(selectedDatabaseAtom);
-  const setActiveDatabase = useActiveDatabaseViewStore((store) => store.setDatabase);
+  const showOnlySource = useActiveDatabaseViewStore((store) => store.showOnlySource);
+  const navigate = useNavigate();
+
+  /** Open one database: the explorer, filtered to it (other sources one click away). */
+  function openInExplorer(database: SuccessDatabaseInfo) {
+    showOnlySource(
+      database.file,
+      (databases ?? []).filter((db) => db.type === "success").map((db) => db.file),
+    );
+    void navigate({ to: "/databases" });
+  }
 
   const isReference = referenceDatabase === selectedDatabase?.file;
 
@@ -105,10 +125,9 @@ export default function DatabasesPage() {
     if (database.type !== "success") return;
     setReferenceDatabase((current) => (current === database.file ? null : database.file));
   }
-  const navigate = useNavigate();
 
   return (
-    <Stack h="100%">
+    <>
       <ConfirmModal
         title={t("Databases.Delete.Title")}
         description={t("Databases.Delete.Message")}
@@ -150,23 +169,11 @@ export default function DatabasesPage() {
         setDatabases={mutate}
       />
 
-      <Group align="baseline" pl="lg" py="sm">
-        <Title>{t("Databases.Title")}</Title>
-        <OpenFolderButton base="Database" folder={databaseDir} />
-      </Group>
-
       <Group grow flex={1} style={{ overflow: "hidden" }} align="start" px="md" pb="md">
         <Paper withBorder style={{ borderWidth: 2 }} h="100%">
           <Stack gap={0} h="100%" style={{ overflow: "hidden" }}>
             <Group p="xs" gap="xs">
-              <Input
-                size="sm"
-                style={{ flexGrow: 1 }}
-                leftSection={<IconSearch size="1rem" />}
-                placeholder={t("Common.Search")}
-                value={search}
-                onChange={(e) => setSearch(e.currentTarget.value)}
-              />
+              {searchInput}
               <Tooltip label={t("Common.AddNew")}>
                 <ActionIcon
                   variant="default"
@@ -178,6 +185,8 @@ export default function DatabasesPage() {
                 </ActionIcon>
               </Tooltip>
             </Group>
+            <Divider />
+            {filterChips}
             <Divider />
             {conversionState.inProgress && (
               <>
@@ -213,64 +222,14 @@ export default function DatabasesPage() {
                 )}
                 {!isLoading &&
                   filteredDatabases?.map((item) => (
-                    <GenericCard
-                      id={item.file}
+                    <DatabaseCard
                       key={item.filename}
+                      item={item}
                       isSelected={selectedDatabase?.filename === item.filename}
-                      setSelected={setSelected}
-                      error={item.type === "error" ? item.error : ""}
-                      onDoubleClick={() => {
-                        if (item.type !== "success") return;
-                        navigate({
-                          to: "/databases/$databaseId",
-                          params: {
-                            databaseId: item.title,
-                          },
-                        });
-                        setActiveDatabase(item);
-                        //setStorageSelected(item);
-                      }}
-                      Header={
-                        <Group wrap="nowrap" justify="space-between">
-                          <Group wrap="nowrap" miw={0}>
-                            <IconDatabase size="1.5rem" />
-                            <Box miw={0}>
-                              <Text fw={500} fz="sm">
-                                {item.type !== "error" ? item.title : item.error}
-                              </Text>
-                              {item.type === "legacy" && (
-                                <Badge color="yellow" size="sm">
-                                  {t("Databases.Conversion.Required")}
-                                </Badge>
-                              )}
-                              <Text size="xs" c="dimmed" style={{ wordWrap: "break-word" }}>
-                                {item.type === "error" ? item.file : item.description}
-                              </Text>
-                            </Box>
-                          </Group>
-                          <Rating
-                            readOnly={item.type !== "success"}
-                            value={
-                              item.type === "success" && referenceDatabase === item.file ? 1 : 0
-                            }
-                            count={1}
-                            onChange={() => {
-                              changeReferenceDatabase(item);
-                            }}
-                          />
-                        </Group>
-                      }
-                      stats={[
-                        {
-                          label: t("Databases.Card.Games"),
-                          value: item.type !== "error" ? formatNumber(item.game_count) : "???",
-                        },
-                        {
-                          label: t("Databases.Card.Storage"),
-                          value:
-                            item.type !== "error" ? formatBytes(item.storage_size ?? 0) : "???",
-                        },
-                      ]}
+                      onSelect={setSelected}
+                      onOpen={openInExplorer}
+                      referenceDatabase={referenceDatabase}
+                      onToggleReference={changeReferenceDatabase}
                     />
                   ))}
               </SimpleGrid>
@@ -424,9 +383,7 @@ export default function DatabasesPage() {
                     <div>
                       {selectedDatabase.type === "success" && (
                         <Button
-                          component={Link}
-                          to={`/databases/${selectedDatabase.title}`}
-                          onClick={() => setActiveDatabase(selectedDatabase)}
+                          onClick={() => openInExplorer(selectedDatabase)}
                           fullWidth
                           variant="default"
                           size="lg"
@@ -526,7 +483,7 @@ export default function DatabasesPage() {
           </Paper>
         )}
       </Group>
-    </Stack>
+    </>
   );
 }
 
@@ -756,5 +713,77 @@ function DuplicateRemover({
         </Button>
       </Group>
     </Stack>
+  );
+}
+
+/** One database card (shared by the Files page and the Databases list). */
+export function DatabaseCard({
+  item,
+  isSelected,
+  onSelect,
+  onOpen,
+  referenceDatabase,
+  onToggleReference,
+}: {
+  item: DatabaseInfo;
+  isSelected: boolean;
+  onSelect: (file: string) => void;
+  onOpen: (item: SuccessDatabaseInfo) => void;
+  referenceDatabase: string | null;
+  onToggleReference: (item: DatabaseInfo) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <GenericCard
+      id={item.file}
+      isSelected={isSelected}
+      setSelected={onSelect}
+      error={item.type === "error" ? item.error : ""}
+      onDoubleClick={() => {
+        if (item.type !== "success") return;
+        onOpen(item);
+      }}
+      Header={
+        <Group wrap="nowrap" justify="space-between">
+          <Group wrap="nowrap" miw={0}>
+            <IconDatabase size="1.5rem" />
+            <Box miw={0}>
+              <Text fw={500} fz="sm">
+                {item.type !== "error" ? item.title : item.error}
+              </Text>
+              {item.type === "legacy" && (
+                <Badge color="yellow" size="sm">
+                  {t("Databases.Conversion.Required")}
+                </Badge>
+              )}
+              <Text size="xs" c="dimmed" style={{ wordWrap: "break-word" }}>
+                {item.type === "error" ? item.file : item.description}
+              </Text>
+            </Box>
+          </Group>
+          <Rating
+            readOnly={item.type !== "success"}
+            value={
+              item.type === "success" && referenceDatabase === item.file ? 1 : 0
+            }
+            count={1}
+            onChange={() => {
+              onToggleReference(item);
+            }}
+          />
+        </Group>
+      }
+      stats={[
+        {
+          label: t("Databases.Card.Games"),
+          value: item.type !== "error" ? formatNumber(item.game_count) : "???",
+        },
+        {
+          label: t("Databases.Card.Storage"),
+          value:
+            item.type !== "error" ? formatBytes(item.storage_size ?? 0) : "???",
+        },
+      ]}
+    />
   );
 }

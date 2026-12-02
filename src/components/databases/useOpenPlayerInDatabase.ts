@@ -6,7 +6,8 @@ import { activeDatabaseViewStore } from "@/state/store/database";
 import { getDatabases, query_games, type SuccessDatabaseInfo } from "@/utils/db";
 
 /**
- * Opens Databases → Players → Overview for `name` (your games against them).
+ * Opens Databases → Players → Overview for `name` (your games against them),
+ * with that player's row from the chosen database selected.
  * Uses the database the current game came from; for other games (played here,
  * PGN files) the first of your databases that has games with that player.
  * Returns false if no database has them.
@@ -44,13 +45,19 @@ export function useOpenPlayerInDatabase() {
       return false;
     }
 
+    // The explorer keeps showing all selected databases; this one is made
+    // visible if it was filtered out, and its row for the player is selected.
     const view = activeDatabaseViewStore.getState();
-    view.setDatabase(db);
+    view.includeSource(db.file);
     view.setActiveTab("players");
-    view.setPlayersQuery({ ...view.players.query, name });
-    view.setPlayersSelectedPlayer(name);
+    view.setPlayersQuery({
+      ...view.players.query,
+      name,
+      options: { ...view.players.query.options, page: 1 },
+    });
+    view.setPlayersSelectedPlayer(name, db.file);
     view.setPlayersActiveTab("overview");
-    await navigate({ to: "/databases/$databaseId", params: { databaseId: db.title } });
+    await navigate({ to: "/databases" });
     return true;
   };
 }

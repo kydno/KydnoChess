@@ -1,0 +1,62 @@
+import { useAtomValue } from "jotai";
+import { useContext, useMemo } from "react";
+import useSWR from "swr";
+import { useStore } from "zustand";
+import { commands } from "@/bindings";
+import { TreeStateContext } from "@/components/common/TreeStateContext";
+import { activeTabAtom } from "@/state/atoms";
+import { engineBestFamily } from "@/state/preAnalysis";
+import { mainlineNodes } from "@/utils/recentGames";
+import type { ReviewExtras } from "@/utils/review";
+
+/** Opening theory never goes deeper than this; stop looking after it. */
+const MAX_BOOK_PLIES = 40;
+
+// Whether a position is a named opening position. Deterministic, so cached
+// for the whole session (shared by every board and the review).
+const bookCache = new Map<string, boolean>();
+
+async function isBookPosition(fen: string): Promise<boolean> {
+    const cached = bookCache.get(fen);
+    if (cached !== undefined) return cached;
+    const res = await commands.getOpeningFromFen(fen);
+    const book = res.status === "ok";
+    bookCache.set(fen, book);
+    return book;
+}
+
+/** How many plies from the start of the game follow known opening theory. */
+export function useBookPlies(): number {
+    const store = useContext(TreeStateContext)!;
+    const root = useStore(store, (s) => s.root);
+    // Only the moves matter, not scores or comments, so the key stays stable
+    // while the analysis fills in evaluations.
+    const fens = useMemo(
+        () =>
+            mainlineNodes(root)
+                .slice(1, MAX_BOOK_PLIES + 1)
+                .map((n) => n.fen),
+        [root],
+    );
+    const { data } = useSWR(
+        fens.length ? ["book-plies", fens.join("|")] : null,
+        async () => {
+            let plies = 0;
+            for (const fen of fens) {
+                if (!(await isBookPosition(fen))) break;
+                plies++;
+            }
+            return plies;
+        },
+        { revalidateOnFocus: false },
+    );
+    return data ?? 0;
+}
+
+/** Book moves and the analysis' engine top moves, for computeReview / classifyAt. */
+export function useReviewExtras(): ReviewExtras {
+    const tab = useAtomValue(activeTabAtom) ?? "";
+    const engineBest = useAtomValue(engineBestFamily(tab));
+    const bookPlies = useBookPlies();
+    return useMemo(() => ({ bookPlies, engineBest }), [bookPlies, engineBest]);
+}

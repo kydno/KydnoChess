@@ -8,6 +8,7 @@ import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { activeTabAtom } from "@/state/atoms";
 import { preAnalysisRunningFamily } from "@/state/preAnalysis";
 import { classColor, computeReview } from "@/utils/review";
+import { useReviewExtras } from "./useReviewExtras";
 
 /**
  * Chess.com-style evaluation graph: White's winning chances as a white area
@@ -28,7 +29,8 @@ export default function EvalGraph({ height = 90 }: { height?: number }) {
   const activeTab = useAtomValue(activeTabAtom);
   const preAnalysing = useAtomValue(preAnalysisRunningFamily(activeTab ?? ""));
 
-  const review = useMemo(() => computeReview(root), [root]);
+  const extras = useReviewExtras();
+  const review = useMemo(() => computeReview(root, extras), [root, extras]);
   const pts = review.points;
   if (pts.length === 0) return null;
 

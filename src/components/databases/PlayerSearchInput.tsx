@@ -3,6 +3,25 @@ import { IconSearch } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useState } from "react";
 import type { Player } from "@/bindings";
 import { query_players } from "@/utils/db";
+import { compareNullable } from "@/utils/mergeSources";
+
+/** Best-rated players matching `name` across `files`, without repeats. */
+async function suggestPlayers(files: string[], name: string): Promise<Player[]> {
+  const results = await Promise.all(
+    files.map((file) =>
+      query_players(file, {
+        name,
+        options: { page: 1, pageSize: 5, skipCount: true, sort: "elo", direction: "desc" },
+      }).catch(() => ({ data: [] as Player[] })),
+    ),
+  );
+  const seen = new Set<string>();
+  return results
+    .flatMap((r) => r.data)
+    .sort((a, b) => compareNullable(a.elo, b.elo, true))
+    .filter((p) => !!p.name && !seen.has(p.name) && !!seen.add(p.name))
+    .slice(0, 5);
+}
 
 export function PlayerSearchInput({
   label,
@@ -14,7 +33,8 @@ export function PlayerSearchInput({
 }: {
   label: string;
   value?: string;
-  file: string;
+  /** One database, or several whose players are suggested together. */
+  file: string | string[];
   rightSection?: ReactNode;
   withinPortal?: boolean;
   setValue: (val: string | undefined) => void;
@@ -24,7 +44,8 @@ export function PlayerSearchInput({
     players: Player[];
   }>();
   const name = value ?? "";
-  const data = suggestions?.file === file && name.trim().length > 0 ? suggestions.players : [];
+  const fileKey = Array.isArray(file) ? file.join("\n") : file;
+  const data = suggestions?.file === fileKey && name.trim().length > 0 ? suggestions.players : [];
 
   function handleChange(val: string) {
     setValue(val.trim().length === 0 ? undefined : val);
@@ -36,29 +57,16 @@ export function PlayerSearchInput({
     const timeout = setTimeout(() => {
       if (name.trim().length === 0) return;
 
-      void query_players(file, {
-        name,
-        options: {
-          page: 1,
-          pageSize: 5,
-          skipCount: true,
-          sort: "elo",
-          direction: "desc",
-        },
-      })
-        .then((res) => {
-          if (active) setSuggestions({ file, players: res.data });
-        })
-        .catch(() => {
-          if (active) setSuggestions({ file, players: [] });
-        });
+      void suggestPlayers(fileKey.split("\n").filter(Boolean), name).then((players) => {
+        if (active) setSuggestions({ file: fileKey, players });
+      });
     }, 100);
 
     return () => {
       active = false;
       clearTimeout(timeout);
     };
-  }, [file, name]);
+  }, [fileKey, name]);
   return (
     <Autocomplete
       comboboxProps={{ withinPortal }}

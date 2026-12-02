@@ -2,7 +2,11 @@ import { useAtomValue, useStore as useJotaiStore } from "jotai";
 import { useContext, useEffect, useState } from "react";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { activeTabAtom, tabsAtom } from "@/state/atoms";
-import { analysedByFamily } from "@/state/preAnalysis";
+import {
+    analysedByFamily,
+    engineBestFamily,
+    preAnalysisStoppedFamily,
+} from "@/state/preAnalysis";
 import {
     dbGameKey,
     patchRecentGameAtom,
@@ -11,6 +15,7 @@ import {
     upsertRecentGameAtom,
 } from "@/state/recentGames";
 import { mainlineNodes, snapshotGame } from "@/utils/recentGames";
+import type { EngineBest } from "@/utils/review";
 
 const SAVE_EVERY_MS = 1500;
 
@@ -42,12 +47,22 @@ export default function RecentGameTracker() {
 
         // Restore saved evaluations onto a matching mainline.
         const saved = jotai.get(recentGamesAtom).find((g) => g.key === key);
+        // A game you stopped stays stopped when you reopen it.
+        if (saved?.analysisStopped) jotai.set(preAnalysisStoppedFamily(myTabId ?? ""), true);
         const { root } = tree.getState();
         const line = mainlineNodes(root);
         if (saved && saved.scores.length === line.length && saved.totalMoves === line.length - 1) {
             const sameMoves = saved.sanLine === line.map((n) => n.san ?? "").join(" ");
             if (sameMoves) {
                 if (saved.analysedBy) jotai.set(analysedByFamily(myTabId ?? ""), saved.analysedBy);
+                if (saved.engineBest?.length === line.length) {
+                    const restored: Record<string, EngineBest> = {};
+                    line.forEach((node, ply) => {
+                        const best = saved.engineBest?.[ply];
+                        if (best) restored[node.fen] = best;
+                    });
+                    jotai.set(engineBestFamily(myTabId ?? ""), (m) => ({ ...restored, ...m }));
+                }
                 line.forEach((node, ply) => {
                     const score = saved.scores[ply];
                     if (score && !node.score) tree.getState().setScoreAt(Array(ply).fill(0), score);
@@ -68,6 +83,11 @@ export default function RecentGameTracker() {
                     .join(" "),
                 furthestPly,
                 analysedBy: jotai.get(analysedByFamily(myTabId ?? "")),
+                analysisStopped: jotai.get(preAnalysisStoppedFamily(myTabId ?? "")),
+                engineBest: (() => {
+                    const best = jotai.get(engineBestFamily(myTabId ?? ""));
+                    return mainlineNodes(root).map((n) => best[n.fen] ?? null);
+                })(),
             };
             if (top || !current) {
                 jotai.set(upsertRecentGameAtom, {
@@ -93,8 +113,21 @@ export default function RecentGameTracker() {
                 record(false);
             }, SAVE_EVERY_MS);
         });
+        // Pressing Stop (or a finished run) changes no moves, so save those right away too.
+        const unsubStopped = jotai.sub(preAnalysisStoppedFamily(myTabId ?? ""), () => record(false));
+        const unsubAnalysedBy = jotai.sub(analysedByFamily(myTabId ?? ""), () => record(false));
+        const unsubBest = jotai.sub(engineBestFamily(myTabId ?? ""), () => {
+            if (timer) return;
+            timer = setTimeout(() => {
+                timer = null;
+                record(false);
+            }, SAVE_EVERY_MS);
+        });
         return () => {
             unsubscribe();
+            unsubStopped();
+            unsubAnalysedBy();
+            unsubBest();
             if (timer) clearTimeout(timer);
             record(false);
         };

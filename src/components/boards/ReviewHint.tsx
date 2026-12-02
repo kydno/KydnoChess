@@ -1,5 +1,11 @@
 import { Box } from "@mantine/core";
-import { IconCheck, IconStarFilled, IconThumbUpFilled, IconX } from "@tabler/icons-react";
+import {
+  IconBook2,
+  IconCheck,
+  IconStarFilled,
+  IconThumbUpFilled,
+  IconX,
+} from "@tabler/icons-react";
 import type { Color, Square } from "chessops";
 import { squareToCoordinates } from "@/utils/chessops";
 import { MOVE_CLASSES, type MoveClass } from "@/utils/review";
@@ -29,6 +35,8 @@ export default function ReviewHint({
       <IconCheck size="66%" stroke={3.2} />
     ) : cls === "miss" ? (
       <IconX size="66%" stroke={3.2} />
+    ) : cls === "book" ? (
+      <IconBook2 size="62%" stroke={2.4} />
     ) : (
       <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden>
         <text

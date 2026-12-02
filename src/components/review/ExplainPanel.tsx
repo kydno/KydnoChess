@@ -23,6 +23,7 @@ import remarkGfm from "remark-gfm";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { activeTabAtom, enginesAtom, sessionsAtom } from "@/state/atoms";
+import { analysedByFamily } from "@/state/preAnalysis";
 import { engineDefaultsAtom } from "@/state/engineDefaults";
 import { detectProvider, llmSettingsAtom, PROVIDER_LABEL } from "@/state/llm";
 import type { LocalEngine } from "@/utils/engines";
@@ -31,6 +32,7 @@ import { mentionsMove, type MoveRef } from "@/utils/explainRelevance";
 import { type ChatMessage, streamChat } from "@/utils/llm";
 import type { TreeNode } from "@/utils/treeReducer";
 import { ClassBadge } from "./GameReview";
+import { useReviewExtras } from "./useReviewExtras";
 
 /** One "Explain why" answer (plus any follow-ups). */
 type Explanation = {
@@ -83,9 +85,14 @@ export default function ExplainPanel() {
   const ready = !!provider && !!llm.model;
   const hasMoves = root.children.length > 0;
 
-  const engine = (engines ?? []).find(
-    (e): e is LocalEngine => e.type === "local" && e.id === analysis.engineId,
-  );
+  const analysedBy = useAtomValue(analysedByFamily(activeTab));
+  const extras = useReviewExtras();
+  const localEngine = (id: string | null | undefined) =>
+    (engines ?? []).find((e): e is LocalEngine => e.type === "local" && e.id === id);
+  // Prefer the engine and nodes the review was made with, so the lines agree with it.
+  const reviewEngine = localEngine(analysedBy?.engineId);
+  const engine = reviewEngine ?? localEngine(analysis.engineId);
+  const engineNodes = reviewEngine && analysedBy ? analysedBy.nodes : analysis.nodes;
 
   const patch = (id: string, fn: (e: Explanation) => Explanation) =>
     setItems((list) => list.map((e) => (e.id === id ? fn(e) : e)));
@@ -170,7 +177,8 @@ export default function ExplainPanel() {
         myNames,
         engine,
         engineTab: `${activeTab}-explain-${id}`,
-        nodes: analysis.nodes,
+        nodes: engineNodes,
+        extras,
         onStatus: (status) => patch(id, (e) => ({ ...e, status })),
       });
       patch(id, (e) => ({ ...e, focus }));

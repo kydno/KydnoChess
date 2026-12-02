@@ -1,5 +1,6 @@
 mod annotations;
 pub mod collection;
+pub mod multi;
 mod legacy;
 mod legacy_encoding;
 mod models;
@@ -701,8 +702,34 @@ fn build_game_order_clause(query_options: &QueryOptions<GameSort>) -> String {
         GameSort::PlyCount => "ply_count",
     };
 
-    format!("ORDER BY {col} {dir}")
+    // `id` breaks ties so pages never overlap or skip games that share a value.
+    if col == "id" {
+        format!("ORDER BY id {dir}")
+    } else {
+        format!("ORDER BY {col} {dir} NULLS LAST, id {dir}")
+    }
 }
+
+/// Columns `parse_normalized_game` reads.
+const NORMALIZED_GAME_COLUMNS: &str = "
+            id,
+            event,
+            site,
+            strftime(utc_timestamp, '%Y.%m.%d') AS date,
+            strftime(utc_timestamp, '%H:%M:%S') AS time,
+            round,
+            fen,
+            white,
+            black,
+            white_rating,
+            black_rating,
+            white_title,
+            black_title,
+            result,
+            movedata,
+            annotations,
+            time_control,
+            ply_count";
 
 fn parse_normalized_game(row: &duckdb::Row) -> duckdb::Result<NormalizedGame> {
     let result = match row.get::<_, Option<String>>("result")?.as_deref() {
@@ -784,25 +811,7 @@ pub async fn get_games(
     };
 
     let data_sql = format!(
-        "SELECT
-            id,
-            event,
-            site,
-            strftime(utc_timestamp, '%Y.%m.%d') AS date,
-            strftime(utc_timestamp, '%H:%M:%S') AS time,
-            round,
-            fen,
-            white,
-            black,
-            white_rating,
-            black_rating,
-            white_title,
-            black_title,
-            result,
-            movedata,
-            annotations,
-            time_control,
-            ply_count
+        "SELECT {NORMALIZED_GAME_COLUMNS}
         FROM games
         {where_sql}
         {order_sql}
@@ -883,11 +892,11 @@ pub async fn get_players(
         SortDirection::Asc => "ASC",
         SortDirection::Desc => "DESC",
     };
-    let order_col = match query.options.sort {
-        PlayerSort::Name => "name",
-        PlayerSort::Elo => "elo",
+    // Names are unique in the catalog, so `name` makes the order total.
+    let order_sql = match query.options.sort {
+        PlayerSort::Name => format!("ORDER BY name {dir} NULLS LAST"),
+        PlayerSort::Elo => format!("ORDER BY elo {dir} NULLS LAST, name {dir} NULLS LAST"),
     };
-    let order_sql = format!("ORDER BY {order_col} {dir}");
 
     let page_size = query.options.page_size.unwrap_or(25) as i64;
     let offset = query
@@ -963,11 +972,13 @@ pub async fn get_tournaments(
         SortDirection::Asc => "ASC",
         SortDirection::Desc => "DESC",
     };
-    let order_col = match query.options.sort {
-        TournamentSort::Name => "name",
-        TournamentSort::GamesCount => "games_count",
+    // Event names are unique (grouped), so `name` makes the order total.
+    let order_sql = match query.options.sort {
+        TournamentSort::Name => format!("ORDER BY name {dir} NULLS LAST"),
+        TournamentSort::GamesCount => {
+            format!("ORDER BY games_count {dir}, name {dir} NULLS LAST")
+        }
     };
-    let order_sql = format!("ORDER BY {order_col} {dir}");
 
     let page_size = query.options.page_size.unwrap_or(25) as i64;
     let offset = query

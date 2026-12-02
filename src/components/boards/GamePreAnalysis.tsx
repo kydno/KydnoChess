@@ -9,10 +9,15 @@ import { activeTabAtom, enginesAtom } from "@/state/atoms";
 import { engineDefaultsAtom } from "@/state/engineDefaults";
 import {
   analysedByFamily,
+  autoAnalyseGamesAtom,
+  engineBestFamily,
+  preAnalysisRequestedFamily,
   preAnalysisRunningFamily,
+  preAnalysisStoppedFamily,
   reanalyseNonceFamily,
 } from "@/state/preAnalysis";
 import { RECONNECTED_EVENT } from "@/web/reconnect";
+import type { EngineBest } from "@/utils/review";
 import type { TreeNode } from "@/utils/treeReducer";
 import { positionFromFen } from "@/utils/chessops";
 import type { LocalEngine } from "@/utils/engines";
@@ -51,7 +56,13 @@ export default function GamePreAnalysis() {
   const engines = useAtomValue(enginesAtom);
   const setRunning = useSetAtom(preAnalysisRunningFamily(activeTab ?? ""));
   const setAnalysedBy = useSetAtom(analysedByFamily(activeTab ?? ""));
+  const setEngineBest = useSetAtom(engineBestFamily(activeTab ?? ""));
   const reanalyseNonce = useAtomValue(reanalyseNonceFamily(activeTab ?? ""));
+  // "Stop analysis" in the Game Review pauses this until "Analyze again".
+  const stopped = useAtomValue(preAnalysisStoppedFamily(activeTab ?? ""));
+  // Only runs when asked for (Analyze game), unless automatic analysis is on.
+  const requested = useAtomValue(preAnalysisRequestedFamily(activeTab ?? ""));
+  const autoAnalyse = useAtomValue(autoAnalyseGamesAtom);
   const engine = (engines ?? []).find(
     (e): e is LocalEngine => e.type === "local" && e.id === analysisDefault.engineId,
   );
@@ -59,7 +70,8 @@ export default function GamePreAnalysis() {
   const engineOptionsKey = JSON.stringify(engine?.settings ?? []);
 
   // Start right away for a finished game (re-evaluated if another game is loaded).
-  const armed = !!result && result !== "*" && gameLength > 2;
+  const armed =
+    !!result && result !== "*" && gameLength > 2 && !stopped && (requested || autoAnalyse);
 
   useEffect(() => {
     if (!armed || !engine || !activeTab) return;
@@ -67,11 +79,12 @@ export default function GamePreAnalysis() {
     let cancelled = false;
     // "retry": the request never reached the engine (e.g. the backend restarted or
     // the connection dropped) — try the same position again instead of giving up.
-    let settle: ((s: Score | null | "retry") => void) | null = null;
+    type Result = { score: Score; best: EngineBest | null } | null | "retry";
+    let settle: ((s: Result) => void) | null = null;
     const skipped = new Set<string>();
 
     const evaluate = (fen: string, moves: string[]) =>
-      new Promise<Score | null | "retry">((outerResolve) => {
+      new Promise<Result>((outerResolve) => {
         // After the backend connection drops and comes back, a result from
         // before the drop is lost: ask again.
         const onReconnect = () => {
@@ -79,7 +92,7 @@ export default function GamePreAnalysis() {
           resolve("retry");
         };
         window.addEventListener(RECONNECTED_EVENT, onReconnect);
-        const resolve = (v: Score | null | "retry") => {
+        const resolve = (v: Result) => {
           window.removeEventListener(RECONNECTED_EVENT, onReconnect);
           outerResolve(v);
         };
@@ -88,12 +101,21 @@ export default function GamePreAnalysis() {
           if (payload.tab !== tab || payload.progress < 100) return;
           if (payload.fen !== fen || !equal(payload.moves, moves)) return;
           unlisten.then((f) => f());
-          resolve((payload.bestLines[0]?.score as Score | undefined) ?? null);
+          const [first, second] = payload.bestLines;
+          if (!first) return resolve(null);
+          // The top move and the runner-up (MultiPV 2) let the review tell
+          // "Best" (the engine's choice) and "Great" (the only good move) apart.
+          resolve({
+            score: first.score as Score,
+            best: first.uciMoves[0]
+              ? { best: first.uciMoves[0], second: (second?.score as Score | undefined) ?? null }
+              : null,
+          });
         });
         const extraOptions = (engine.settings ?? [])
           .filter((o) => o.name !== "MultiPV")
           .map((o) => ({ name: o.name, value: o.value?.toString() ?? "" }));
-        extraOptions.push({ name: "MultiPV", value: "1" });
+        extraOptions.push({ name: "MultiPV", value: "2" });
         commands
           .getBestMoves(
             engine.id,
@@ -131,17 +153,19 @@ export default function GamePreAnalysis() {
         });
         if (!next) break;
 
-        const score = await evaluate(root.fen, next.moves);
+        const result = await evaluate(root.fen, next.moves);
         if (cancelled) break;
-        if (score === "retry") {
+        if (result === "retry") {
           await new Promise((r) => setTimeout(r, 2000));
           continue;
         }
-        if (score) {
+        if (result) {
           // Re-resolve the node: the tree may have changed while we waited.
           const now = mainline(store.getState().root).find((m) => equal(m.moves, next.moves));
           if (now && !now.node.score) {
-            store.getState().setScoreAt(now.path, score);
+            store.getState().setScoreAt(now.path, result.score);
+            const best = result.best;
+            if (best) setEngineBest((m) => ({ ...m, [now.node.fen]: best }));
             setAnalysedBy({ engineId: engine.id, engineName: engine.name, nodes: analysisDefault.nodes });
           }
           else if (!now) skipped.add(next.node.fen);
@@ -172,6 +196,7 @@ export default function GamePreAnalysis() {
     rootFen,
     reanalyseNonce,
     setAnalysedBy,
+    setEngineBest,
     // Restart when the engine's own options (threads, backend…) change.
     engineOptionsKey,
   ]);
