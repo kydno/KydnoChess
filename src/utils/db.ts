@@ -1,7 +1,7 @@
 import { resolve } from "@tauri-apps/api/path";
 import { readDir } from "@tauri-apps/plugin-fs";
 import { fetch } from "@tauri-apps/plugin-http";
-import useSWR from "swr";
+import useSWR, { mutate as mutateSWR } from "swr";
 import {
     commands,
     type DatabaseInfo,
@@ -236,4 +236,28 @@ export async function searchPosition(options: LocalOptions, tab: string) {
         return Promise.reject();
     }
     return res.data;
+}
+
+/** SWR caches built from database contents (lists, counts, games, player stats). */
+const DATABASE_CACHE_KEYS = [
+    "games",
+    "position-games",
+    "tournament-games",
+    "players",
+    "tournaments",
+    "player-game-info",
+    "personalDatabases",
+    "personalInfo",
+    "player-history",
+];
+
+/** Reload every view of database contents, e.g. after new games were imported. */
+export async function refreshDatabaseCaches() {
+    await mutateSWR(
+        (key) =>
+            key === "databases" ||
+            (Array.isArray(key) && DATABASE_CACHE_KEYS.includes(key[0])),
+        undefined,
+        { revalidate: true },
+    );
 }

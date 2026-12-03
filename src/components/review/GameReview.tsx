@@ -215,7 +215,11 @@ export default function GameReview() {
             Game Review
           </Text>
         </Group>
-        <AnalysedWith scoredMoves={review.scoredMoves} totalMoves={review.totalMoves} />
+        <AnalysedWith
+          scoredMoves={review.scoredMoves}
+          engineChecked={review.engineChecked}
+          totalMoves={review.totalMoves}
+        />
 
         <EvalGraph height={96} />
 

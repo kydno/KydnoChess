@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Group,
+  Popover,
   ScrollArea,
   SimpleGrid,
   Stack,
@@ -27,19 +28,22 @@ import { createTab } from "@/utils/tabs";
 import { unwrap } from "@/utils/unwrap";
 import { recentGamesAtom } from "@/state/recentGames";
 import { openRecentGame } from "@/utils/recentGames";
-import CreateRepertoireModal from "./CreateRepertoireModal";
 import { RecentGameRow } from "./RecentGameRow";
 import ImportModal from "./ImportModal";
+import ScreenshotAnalysisModal from "./ScreenshotAnalysisModal";
 import classes from "./NewTabHome.module.css";
 import {
   IconChess,
   IconClock,
   IconFileImport,
+  IconPhotoScan,
   IconPuzzle,
   IconTarget,
-  IconTargetArrow,
 } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
+import { join, tempDir } from "@tauri-apps/api/path";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { writeFile } from "@tauri-apps/plugin-fs";
 import dayjs from "dayjs";
 import relativeTime from "dayjs/plugin/relativeTime";
 import { useTranslation } from "react-i18next";
@@ -111,7 +115,83 @@ export default function NewTabHome({ id }: { id: string }) {
   const { t } = useTranslation();
 
   const [openModal, setOpenModal] = useState(false);
-  const [openRepertoireModal, setOpenRepertoireModal] = useState(false);
+  const [screenshotPlacement, setScreenshotPlacement] = useState<string | null>(null);
+  const [screenshotLoading, setScreenshotLoading] = useState(false);
+  const [screenshotError, setScreenshotError] = useState("");
+  const activeTab = useAtomValue(activeTabAtom);
+
+  // Runs the bundled board recogniser on an image file, or on pasted image bytes
+  // (saved to a temp file first, since the recogniser reads from disk).
+  const recognizeScreenshot = useCallback(
+    async (source: () => Promise<string | null>) => {
+      if (screenshotLoading) return;
+      setScreenshotError("");
+      setScreenshotLoading(true);
+      try {
+        const path = await source();
+        if (!path) return;
+        const result = await commands.recognizeChessImage(path);
+        if (result.status === "error") throw new Error(result.error);
+        setScreenshotPlacement(result.data.split(" ")[0]);
+      } catch (e) {
+        setScreenshotError(e instanceof Error ? e.message : String(e));
+      } finally {
+        setScreenshotLoading(false);
+      }
+    },
+    [screenshotLoading],
+  );
+
+  const recognizeImageBlob = useCallback(
+    (blob: Blob) =>
+      recognizeScreenshot(async () => {
+        const ext = blob.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+        const path = await join(await tempDir(), `kydnochess-screenshot.${ext}`);
+        await writeFile(path, new Uint8Array(await blob.arrayBuffer()));
+        return path;
+      }),
+    [recognizeScreenshot],
+  );
+
+  const chooseScreenshotFile = useCallback(
+    () =>
+      recognizeScreenshot(async () => {
+        const selected = await openDialog({
+          multiple: false,
+          filters: [{ name: t("Import.Image"), extensions: ["png", "jpg", "jpeg", "webp", "bmp"] }],
+        });
+        return typeof selected === "string" ? selected : null;
+      }),
+    [recognizeScreenshot, t],
+  );
+
+  const pasteScreenshot = useCallback(async () => {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((ty) => ty.startsWith("image/"));
+        if (type) return recognizeImageBlob(await item.getType(type));
+      }
+      setScreenshotError(t("Home.Card.Screenshot.NoImage"));
+    } catch {
+      // Clipboard read was blocked: the ⌘V / Ctrl+V handler below still works.
+      setScreenshotError(t("Home.Card.Screenshot.PasteHint"));
+    }
+  }, [recognizeImageBlob, t]);
+
+  // ⌘V / Ctrl+V with an image on the clipboard anywhere on this home screen.
+  useEffect(() => {
+    if (activeTab !== id) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("input, textarea, [contenteditable='true']")) return;
+      const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
+      if (!file) return;
+      e.preventDefault();
+      void recognizeImageBlob(file);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [activeTab, id, recognizeImageBlob]);
   const [, setTabs] = useAtom(tabsAtom);
   const setActiveTab = useSetAtom(activeTabAtom);
 
@@ -218,12 +298,16 @@ export default function NewTabHome({ id }: { id: string }) {
       },
     },
     {
-      icon: <IconTargetArrow size={60} />,
-      title: t("Home.Card.NewRepertoire.Title"),
-      description: t("Home.Card.NewRepertoire.Desc"),
-      label: t("Home.Card.NewRepertoire.Button"),
-      onClick: () => {
-        setOpenRepertoireModal(true);
+      icon: <IconPhotoScan size={60} />,
+      title: t("Home.Card.Screenshot.Title"),
+      description: t("Home.Card.Screenshot.Desc"),
+      label: t("Home.Card.Screenshot.Button"),
+      loading: screenshotLoading,
+      error: screenshotError,
+      onClick: pasteScreenshot,
+      secondary: {
+        label: t("Home.Card.Screenshot.ChooseFile"),
+        onClick: chooseScreenshotFile,
       },
     },
     {
@@ -260,7 +344,11 @@ export default function NewTabHome({ id }: { id: string }) {
         setTabs={setTabs}
         setActiveTab={setActiveTab}
       />
-      <CreateRepertoireModal opened={openRepertoireModal} setOpened={setOpenRepertoireModal} />
+      <ScreenshotAnalysisModal
+        tabId={id}
+        placement={screenshotPlacement}
+        onClose={() => setScreenshotPlacement(null)}
+      />
       <Stack gap="lg" pt="sm">
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }}>
           {cards.map((card) => (
@@ -275,9 +363,42 @@ export default function NewTabHome({ id }: { id: string }) {
                   </Text>
                 </Box>
 
-                <Button variant="light" fullWidth mt="md" radius="md" onClick={card.onClick}>
-                  {card.label}
-                </Button>
+                <Popover
+                  opened={Boolean(card.error)}
+                  onClose={() => setScreenshotError("")}
+                  position="bottom"
+                  width={260}
+                  withinPortal
+                >
+                  <Popover.Target>
+                    <Button
+                      variant="light"
+                      fullWidth
+                      mt="md"
+                      radius="md"
+                      loading={card.loading}
+                      onClick={card.onClick}
+                    >
+                      {card.label}
+                    </Button>
+                  </Popover.Target>
+                  <Popover.Dropdown>
+                    <Text c="red" size="sm" role="alert">
+                      {card.error}
+                    </Text>
+                  </Popover.Dropdown>
+                </Popover>
+                {card.secondary && (
+                  <Button
+                    variant="subtle"
+                    size="compact-xs"
+                    mt={-8}
+                    disabled={card.loading}
+                    onClick={card.secondary.onClick}
+                  >
+                    {card.secondary.label}
+                  </Button>
+                )}
               </Stack>
             </Card>
           ))}

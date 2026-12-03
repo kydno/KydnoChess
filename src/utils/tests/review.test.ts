@@ -11,69 +11,89 @@ const cp = (value: number): Score => ({ value: { type: "cp", value }, wdl: null 
 
 /** A mainline from the starting position; scores[i] is the eval after ply i (0 = start). */
 function line(sans: string[], scores: (number | null)[]) {
-  const { root } = defaultTree();
-  root.score = scores[0] == null ? null : cp(scores[0]);
-  const [pos] = positionFromFen(root.fen);
-  if (!pos) throw new Error("bad start");
-  const fens = [root.fen];
-  const ucis: string[] = [];
-  let parent: TreeNode = root;
-  sans.forEach((san, i) => {
-    const move = parseSan(pos, san);
-    if (!move) throw new Error(`illegal ${san}`);
-    pos.play(move);
-    const node = createNode({ move, san, fen: makeFen(pos.toSetup()), halfMoves: i + 1 });
-    const s = scores[i + 1];
-    node.score = s == null ? null : cp(s);
-    parent.children.push(node);
-    parent = node;
-    fens.push(node.fen);
-    ucis.push(makeUci(move));
-  });
-  return { root, fens, ucis };
+    const { root } = defaultTree();
+    root.score = scores[0] == null ? null : cp(scores[0]);
+    const [pos] = positionFromFen(root.fen);
+    if (!pos) throw new Error("bad start");
+    const fens = [root.fen];
+    const ucis: string[] = [];
+    let parent: TreeNode = root;
+    sans.forEach((san, i) => {
+        const move = parseSan(pos, san);
+        if (!move) throw new Error(`illegal ${san}`);
+        pos.play(move);
+        const node = createNode({ move, san, fen: makeFen(pos.toSetup()), halfMoves: i + 1 });
+        const s = scores[i + 1];
+        node.score = s == null ? null : cp(s);
+        parent.children.push(node);
+        parent = node;
+        fens.push(node.fen);
+        ucis.push(makeUci(move));
+    });
+    return { root, fens, ucis };
 }
 
 describe("computeReview classifications", () => {
-  test("engine's top move is Best; a near-equal other move is only Excellent", () => {
-    const { root, fens, ucis } = line(["e4", "e5"], [20, 25, 30]);
-    const extras: ReviewExtras = {
-      engineBest: {
-        [fens[0]]: { best: ucis[0], second: cp(15) }, // e4 was the top move
-        [fens[1]]: { best: "c7c5", second: null }, // e5 wasn't
-      },
-    };
-    const review = computeReview(root, extras);
-    expect(review.points.map((p) => p.cls)).toEqual(["best", "excellent"]);
-  });
-
-  test("the only good move in an open position is Great", () => {
-    // Runner-up drops White from ~52% to well under 40%.
-    const { root, fens, ucis } = line(["e4"], [20, 25]);
-    const review = computeReview(root, {
-      engineBest: { [fens[0]]: { best: ucis[0], second: cp(-300) } },
+    test("engine's top move is Best; a near-equal other move is only Excellent", () => {
+        const { root, fens, ucis } = line(["e4", "e5"], [20, 25, 30]);
+        const extras: ReviewExtras = {
+            engineBest: {
+                [fens[0]]: { best: ucis[0], second: cp(15) }, // e4 was the top move
+                [fens[1]]: { best: "c7c5", second: null }, // e5 wasn't
+            },
+        };
+        const review = computeReview(root, extras);
+        expect(review.points.map((p) => p.cls)).toEqual(["best", "excellent"]);
     });
-    expect(review.points[0].cls).toBe("great");
-  });
 
-  test("not Great when the game is already decided", () => {
-    const { root, fens, ucis } = line(["e4"], [900, 905]);
-    const review = computeReview(root, {
-      engineBest: { [fens[0]]: { best: ucis[0], second: cp(100) } },
+    test("the only good move in an open position is Great", () => {
+        // Runner-up drops White from ~52% to well under 40%.
+        const { root, fens, ucis } = line(["e4"], [20, 25]);
+        const review = computeReview(root, {
+            engineBest: { [fens[0]]: { best: ucis[0], second: cp(-300) } },
+        });
+        expect(review.points[0].cls).toBe("great");
     });
-    expect(review.points[0].cls).toBe("best");
-  });
 
-  test("opening theory is Book, unless it was a real error", () => {
-    const { root } = line(["e4", "e5", "Nf3"], [20, 25, 30, 25]);
-    const review = computeReview(root, { bookPlies: 2 });
-    expect(review.points.map((p) => p.cls)).toEqual(["book", "book", "best"]);
+    test("not Great when the game is already decided", () => {
+        const { root, fens, ucis } = line(["e4"], [900, 905]);
+        const review = computeReview(root, {
+            engineBest: { [fens[0]]: { best: ucis[0], second: cp(100) } },
+        });
+        expect(review.points[0].cls).toBe("best");
+    });
 
-    const bad = line(["e4", "e5"], [20, 25, 400]);
-    expect(computeReview(bad.root, { bookPlies: 2 }).points[1].cls).toBe("blunder");
-  });
+    test("opening theory is Book, unless it was a real error", () => {
+        const { root } = line(["e4", "e5", "Nf3"], [20, 25, 30, 25]);
+        const review = computeReview(root, { bookPlies: 2 });
+        expect(review.points.map((p) => p.cls)).toEqual(["book", "book", "best"]);
 
-  test("without engine top moves it falls back to win-chance loss alone", () => {
-    const { root } = line(["e4", "e5"], [20, 25, 30]);
-    expect(computeReview(root).points.map((p) => p.cls)).toEqual(["best", "best"]);
-  });
+        const bad = line(["e4", "e5"], [20, 25, 400]);
+        expect(computeReview(bad.root, { bookPlies: 2 }).points[1].cls).toBe("blunder");
+    });
+
+    test("the engine's top move is never a Blunder, even if the next eval drops", () => {
+        // e5 was the engine's choice, but the deeper look after it says +4 for White.
+        const { root, fens, ucis } = line(["e4", "e5"], [20, 25, 400]);
+        const review = computeReview(root, {
+            engineBest: { [fens[1]]: { best: ucis[1], second: null } },
+        });
+        expect(review.points[1].cls).toBe("best");
+        expect(review.black.accuracy).toBeCloseTo(100, 0);
+        expect(review.engineChecked).toBe(1);
+    });
+
+    test("castling matches the engine's e1g1 notation", () => {
+        const sans = ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "O-O"];
+        const { root, fens } = line(sans, [20, 20, 20, 20, 20, 20, 20, -500]);
+        const review = computeReview(root, {
+            engineBest: { [fens[6]]: { best: "e1g1", second: null } },
+        });
+        expect(review.points[6].cls).toBe("best");
+    });
+
+    test("without engine top moves it falls back to win-chance loss alone", () => {
+        const { root } = line(["e4", "e5"], [20, 25, 30]);
+        expect(computeReview(root).points.map((p) => p.cls)).toEqual(["best", "best"]);
+    });
 });

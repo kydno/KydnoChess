@@ -1,6 +1,6 @@
 [package]
 name = "kydnochess"
-version = "1.0.2"
+version = "1.0.3"
 description = "KydnoChess: chess analysis, review and training (a fork of En Croissant)"
 authors = ["Francisco Salgueiro <fgcdbs@gmail.com>"]
 license = "GPL-3.0-only"
@@ -85,3 +85,21 @@ default = ["custom-protocol"]
 # this feature is used for production builds where `devPath` points to the filesystem
 # DO NOT remove this
 custom-protocol = ["tauri/custom-protocol"]
+
+# The screenshot recognizer (src/vision.rs) runs a neural net with candle. Unoptimized it
+# takes over a minute per image in dev builds (the browser port runs the dev build), so
+# compile the math and image crates with optimizations even in dev.
+[profile.dev.package]
+candle-core = { opt-level = 3 }
+candle-nn = { opt-level = 3 }
+gemm = { opt-level = 3 }
+gemm-common = { opt-level = 3 }
+gemm-f16 = { opt-level = 3 }
+gemm-f32 = { opt-level = 3 }
+gemm-f64 = { opt-level = 3 }
+gemm-c32 = { opt-level = 3 }
+gemm-c64 = { opt-level = 3 }
+half = { opt-level = 3 }
+image = { opt-level = 3 }
+zune-jpeg = { opt-level = 3 }
+png = { opt-level = 3 }
