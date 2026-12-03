@@ -51,6 +51,11 @@ import RecentGameTracker from "./RecentGameTracker";
 /** Board tabs that already got their initial Analysis → Report default. */
 const reportDefaulted = new Set<string>();
 
+/** Keep a new board tab on the panel it was opened with, skipping that default. */
+export function markBoardDefaulted(tab: string) {
+  reportDefaulted.add(tab);
+}
+
 function BoardAnalysis() {
   const { t } = useTranslation();
 

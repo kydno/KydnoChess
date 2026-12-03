@@ -25,9 +25,12 @@ const nodesLabel = (n: number) => `${n.toLocaleString()} ${n === 1 ? "node" : "n
  */
 export default function AnalysedWith({
   scoredMoves,
+  engineChecked,
   totalMoves,
 }: {
   scoredMoves: number;
+  /** Moves rated with the engine's top move known (older analyses lack it). */
+  engineChecked: number;
   totalMoves: number;
 }) {
   const store = useContext(TreeStateContext)!;
@@ -54,8 +57,7 @@ export default function AnalysedWith({
     const t = setTimeout(() => setErrorState(null), 5000);
     return () => clearTimeout(t);
   }, [errorState]);
-  const setError = (text: string | null) =>
-    setErrorState(text ? { text, key: settingsKey } : null);
+  const setError = (text: string | null) => setErrorState(text ? { text, key: settingsKey } : null);
 
   // Background analysis only runs on finished games, so only offer it there.
   const canReanalyse = !!result && result !== "*" && hasGame;
@@ -83,7 +85,7 @@ export default function AnalysedWith({
   const sameDefault =
     !!analysedBy && analysedBy.engineId === current.engineId && analysedBy.nodes === current.nodes;
   const nothingYet = !analysedBy && scoredMoves === 0;
-  const unfinished = scoredMoves < totalMoves;
+  const unfinished = scoredMoves < totalMoves || engineChecked < totalMoves;
   const actionLabel = nothingYet
     ? "Analyze game"
     : sameDefault && unfinished && stopped

@@ -1,6 +1,6 @@
 import { makeUci } from "chessops";
 import equal from "fast-deep-equal";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtomValue, useStore as useJotaiStore, useSetAtom } from "jotai";
 import { useContext, useEffect } from "react";
 import { useStore } from "zustand";
 import { commands, events, type Score } from "@/bindings";
@@ -57,6 +57,7 @@ export default function GamePreAnalysis() {
   const setRunning = useSetAtom(preAnalysisRunningFamily(activeTab ?? ""));
   const setAnalysedBy = useSetAtom(analysedByFamily(activeTab ?? ""));
   const setEngineBest = useSetAtom(engineBestFamily(activeTab ?? ""));
+  const jotai = useJotaiStore();
   const reanalyseNonce = useAtomValue(reanalyseNonceFamily(activeTab ?? ""));
   // "Stop analysis" in the Game Review pauses this until "Analyze again".
   const stopped = useAtomValue(preAnalysisStoppedFamily(activeTab ?? ""));
@@ -146,8 +147,12 @@ export default function GamePreAnalysis() {
         const here = isOnMainline(position) ? Math.min(position.length, line.length - 1) : 0;
         // The rest of the game first, then anything before the current move.
         const order = [...line.slice(here + 1), ...line.slice(0, here + 1).reverse()];
+        // A position needs work until it has both an eval and the engine's top
+        // move (older analyses saved only evals; the top move decides Best).
+        const known = jotai.get(engineBestFamily(activeTab));
+        const done = (n: TreeNode) => !!n.score && !!known[n.fen];
         const next = order.find((m) => {
-          if (m.node.score || skipped.has(m.node.fen)) return false;
+          if (done(m.node) || skipped.has(m.node.fen)) return false;
           const [pos] = positionFromFen(m.node.fen);
           return !!pos && !pos.isEnd();
         });
@@ -162,13 +167,17 @@ export default function GamePreAnalysis() {
         if (result) {
           // Re-resolve the node: the tree may have changed while we waited.
           const now = mainline(store.getState().root).find((m) => equal(m.moves, next.moves));
-          if (now && !now.node.score) {
+          if (now && !done(now.node)) {
+            // Eval and top move from the same search, so they always agree.
             store.getState().setScoreAt(now.path, result.score);
             const best = result.best;
             if (best) setEngineBest((m) => ({ ...m, [now.node.fen]: best }));
-            setAnalysedBy({ engineId: engine.id, engineName: engine.name, nodes: analysisDefault.nodes });
-          }
-          else if (!now) skipped.add(next.node.fen);
+            setAnalysedBy({
+              engineId: engine.id,
+              engineName: engine.name,
+              nodes: analysisDefault.nodes,
+            });
+          } else if (!now) skipped.add(next.node.fen);
         } else {
           skipped.add(next.node.fen);
         }
@@ -197,6 +206,7 @@ export default function GamePreAnalysis() {
     reanalyseNonce,
     setAnalysedBy,
     setEngineBest,
+    jotai,
     // Restart when the engine's own options (threads, backend…) change.
     engineOptionsKey,
   ]);

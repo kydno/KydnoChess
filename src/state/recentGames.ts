@@ -43,10 +43,20 @@ export type RecentGame = {
 
 const MAX_RECENT_GAMES = 40;
 
-export const recentGamesAtom = atomWithStorage<RecentGame[]>("recent-games", []);
+// getOnInit: read the saved list right away. Without it the atom is [] until
+// something mounts it, and a game tab saving its progress first would replace
+// the whole list (and its saved analysis) with just that game.
+export const recentGamesAtom = atomWithStorage<RecentGame[]>("recent-games", [], undefined, {
+    getOnInit: true,
+});
 
 /** Board tab → recent-game key, for tabs whose game isn't a database game (played here). */
-export const tabRecentGameAtom = atomWithStorage<Record<string, string>>("recent-game-tabs", {});
+export const tabRecentGameAtom = atomWithStorage<Record<string, string>>(
+    "recent-game-tabs",
+    {},
+    undefined,
+    { getOnInit: true },
+);
 
 const MAX_TAB_LINKS = 60;
 

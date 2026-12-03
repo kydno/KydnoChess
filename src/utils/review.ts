@@ -1,4 +1,5 @@
-import { type Color, makeUci } from "chessops";
+import { type Color, makeUci, parseUci } from "chessops";
+import { normalizeMove } from "chessops/chess";
 import type { Score } from "@/bindings";
 import { positionFromFen } from "@/utils/chessops";
 import { getWinChance, normalizeScore } from "@/utils/score";
@@ -60,6 +61,8 @@ export type GameReview = {
     white: PlayerReview;
     black: PlayerReview;
     scoredMoves: number;
+    /** Moves whose position has the analysis' top move (needed for Best/Great). */
+    engineChecked: number;
     totalMoves: number;
 };
 
@@ -113,8 +116,9 @@ type MoveContext = {
 function classify(ctx: MoveContext): MoveClass {
     const { loss, engine } = ctx;
     if (ctx.isBook && loss <= 5) return "book";
-    if (ctx.opponentJustErred && loss >= 5 && loss <= 20) return "miss";
     if (engine && ctx.playedUci) {
+        // The engine's own choice is never a mistake, whatever the evals around
+        // it say (a deeper look at the next position can lower the eval).
         if (ctx.playedUci === engine.best) {
             // The only good move: the runner-up is much worse, in a position
             // that isn't already decided either way.
@@ -124,9 +128,11 @@ function classify(ctx: MoveContext): MoveClass {
             }
             return "best";
         }
+        if (ctx.opponentJustErred && loss >= 5 && loss <= 20) return "miss";
         // Not the engine's choice: at most Excellent, however close.
         if (loss <= 2.5) return "excellent";
     } else {
+        if (ctx.opponentJustErred && loss >= 5 && loss <= 20) return "miss";
         if (loss <= 1) return "best";
         if (loss <= 2.5) return "excellent";
     }
@@ -134,6 +140,18 @@ function classify(ctx: MoveContext): MoveClass {
     if (loss <= 10) return "inaccuracy";
     if (loss <= 20) return "mistake";
     return "blunder";
+}
+
+/**
+ * Whether the move into `node` is the analysis' top move. chessops writes
+ * castling as king-takes-rook (e1h1), engines as e1g1, so both are normalised.
+ */
+function isEngineTop(parent: TreeNode, node: TreeNode, engine: EngineBest | undefined): boolean {
+    if (!engine || !node.move) return false;
+    const [pos] = positionFromFen(parent.fen);
+    const top = parseUci(engine.best);
+    if (!pos || !top) return false;
+    return makeUci(normalizeMove(pos, top)) === makeUci(normalizeMove(pos, node.move));
 }
 
 /** Lichess move-accuracy formula from win-chance loss. */
@@ -161,6 +179,7 @@ export function computeReview(root: TreeNode, extras: ReviewExtras = {}): GameRe
     let prevWin = whiteWinOf(root);
     let prevLoss = 0;
     let scoredMoves = 0;
+    let engineChecked = 0;
 
     for (let i = 1; i < nodes.length; i++) {
         const { node, path } = nodes[i];
@@ -171,15 +190,19 @@ export function computeReview(root: TreeNode, extras: ReviewExtras = {}): GameRe
         if (win !== null && prevWin !== null) {
             const before = mover === "white" ? prevWin : 100 - prevWin;
             const after = mover === "white" ? win : 100 - win;
-            const loss = Math.max(0, before - after);
             const parent = nodes[i - 1].node;
+            const engine = extras.engineBest?.[parent.fen];
+            const top = isEngineTop(parent, node, engine);
+            // Playing the engine's top move loses nothing, even if the next eval dips.
+            const loss = top ? 0 : Math.max(0, before - after);
+            if (engine) engineChecked++;
             cls = classify({
                 loss,
                 opponentJustErred: prevLoss >= 10,
                 before,
                 isBook: node.halfMoves <= (extras.bookPlies ?? 0),
-                playedUci: node.move ? makeUci(node.move) : null,
-                engine: extras.engineBest?.[parent.fen],
+                playedUci: top ? engine!.best : node.move ? makeUci(node.move) : null,
+                engine,
                 mover,
             });
             (mover === "white" ? white : black).counts[cls]++;
@@ -208,7 +231,7 @@ export function computeReview(root: TreeNode, extras: ReviewExtras = {}): GameRe
     white.accuracy = mean(accs.white);
     black.accuracy = mean(accs.black);
 
-    return { points, white, black, scoredMoves, totalMoves: nodes.length - 1 };
+    return { points, white, black, scoredMoves, engineChecked, totalMoves: nodes.length - 1 };
 }
 
 /** Win-chance loss of the move into `node` (from `parent`), for its mover; null if unscored. */
@@ -240,10 +263,16 @@ export function classifyAt(
     }
     const node = chain[chain.length - 1];
     const parent = chain[chain.length - 2];
-    const loss = moveLoss(parent, node);
-    if (loss === null) return null;
+    const engine = extras.engineBest?.[parent.fen];
+    const top = isEngineTop(parent, node, engine);
+    const rawLoss = moveLoss(parent, node);
+    if (rawLoss === null) return null;
+    const loss = top ? 0 : rawLoss;
     const grand = chain.length >= 3 ? chain[chain.length - 3] : null;
-    const prevLoss = grand ? (moveLoss(grand, parent) ?? 0) : 0;
+    const prevLoss =
+        grand && !isEngineTop(grand, parent, extras.engineBest?.[grand.fen])
+            ? (moveLoss(grand, parent) ?? 0)
+            : 0;
     const mover: Color = node.halfMoves % 2 === 1 ? "white" : "black";
     const parentWin = whiteWinOf(parent) ?? 50;
     const onMainline = path.every((i) => i === 0);
@@ -253,8 +282,8 @@ export function classifyAt(
         before: mover === "white" ? parentWin : 100 - parentWin,
         // Book only along the game itself; side lines are judged on their merits.
         isBook: onMainline && node.halfMoves <= (extras.bookPlies ?? 0),
-        playedUci: node.move ? makeUci(node.move) : null,
-        engine: extras.engineBest?.[parent.fen],
+        playedUci: top ? engine!.best : node.move ? makeUci(node.move) : null,
+        engine,
         mover,
     });
 }

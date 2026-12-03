@@ -22,6 +22,7 @@ import {
 import { basename } from "@tauri-apps/api/path";
 import { resolve } from "@tauri-apps/api/path";
 import { info } from "@tauri-apps/plugin-log";
+import { notifications } from "@mantine/notifications";
 import { useAtom } from "jotai";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -29,7 +30,7 @@ import type { DatabaseInfo } from "@/bindings";
 import { commands, events } from "@/bindings";
 import { databaseConversionStateAtom, storedDatabasesDirAtom } from "@/state/atoms";
 import { downloadChessCom } from "@/utils/chess.com/api";
-import { getDatabases, query_games } from "@/utils/db";
+import { getDatabases, query_games, refreshDatabaseCaches } from "@/utils/db";
 import { capitalize } from "@/utils/format";
 import { downloadLichess } from "@/utils/lichess/api";
 import { unwrap } from "@/utils/unwrap";
@@ -157,6 +158,48 @@ export function AccountCard({
   const percentage =
     effectiveTotal === 0 ? "0.00" : ((downloadedGames / effectiveTotal) * 100).toFixed(2);
 
+  // Downloads the games played since the newest one in the database and imports them.
+  async function syncGames() {
+    if (loading) return;
+    setLoading(true);
+    try {
+      const lastGameDate = database ? await getLastGameDate({ database }) : null;
+      if (type === "lichess") {
+        await downloadLichess(title, lastGameDate, total - downloadedGames, setProgress, token);
+      } else {
+        await downloadChessCom(title, lastGameDate);
+      }
+      const p = await resolve(databaseDir, `${title}_${type}.pgn`);
+      try {
+        await convert(p, lastGameDate);
+        const dbPath = p.replace(".pgn", ".duckdb");
+        await commands.deleteEmptyGames(dbPath);
+      } finally {
+        setConversionState((prev) => ({
+          ...prev,
+          inProgress: false,
+          totalGames: 0,
+          elapsedSeconds: 0,
+          targetDatabasePath: null,
+          targetDatabaseTitle: null,
+          sourceFileName: null,
+        }));
+      }
+      setDatabases(await getDatabases());
+      // The player panel and database views cache their queries; reload them too.
+      await refreshDatabaseCaches();
+    } catch (e) {
+      console.error(e);
+      notifications.show({
+        title: t("Home.Accounts.SyncFailed"),
+        message: e instanceof Error ? e.message : String(e),
+        color: "red",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function getLastGameDate({ database }: { database: DatabaseInfo }) {
     const games = await query_games(database.file, {
       options: {
@@ -198,8 +241,16 @@ export function AccountCard({
             )}
           </Group>
           <Group gap={4}>
-            <Tooltip label={t("Home.Accounts.UpdateStats")}>
-              <ActionIcon variant="subtle" color="gray" onClick={() => reload()}>
+            <Tooltip label={t("Home.Accounts.Sync")}>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                disabled={loading}
+                onClick={() => {
+                  reload();
+                  void syncGames();
+                }}
+              >
                 <IconRefresh size="1rem" />
               </ActionIcon>
             </Tooltip>
@@ -209,40 +260,7 @@ export function AccountCard({
                 color="gray"
                 loading={loading}
                 disabled={loading}
-                onClick={async () => {
-                  setLoading(true);
-                  const lastGameDate = database ? await getLastGameDate({ database }) : null;
-                  if (type === "lichess") {
-                    await downloadLichess(
-                      title,
-                      lastGameDate,
-                      total - downloadedGames,
-                      setProgress,
-                      token,
-                    );
-                  } else {
-                    await downloadChessCom(title, lastGameDate);
-                  }
-                  const p = await resolve(databaseDir, `${title}_${type}.pgn`);
-                  try {
-                    await convert(p, lastGameDate);
-                    const dbPath = p.replace(".pgn", ".duckdb");
-                    await commands.deleteEmptyGames(dbPath);
-                  } catch (e) {
-                    console.error(e);
-                  } finally {
-                    setConversionState((prev) => ({
-                      ...prev,
-                      inProgress: false,
-                      totalGames: 0,
-                      elapsedSeconds: 0,
-                      targetDatabasePath: null,
-                      targetDatabaseTitle: null,
-                      sourceFileName: null,
-                    }));
-                  }
-                  setLoading(false);
-                }}
+                onClick={syncGames}
               >
                 <IconDownload size="1rem" />
               </ActionIcon>
