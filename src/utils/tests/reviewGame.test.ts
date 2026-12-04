@@ -51,8 +51,10 @@ describe("review of a low-rated chess.com game", () => {
         const review = computeReview(gameTree(SANS, SCORES), extras);
         const { white, black } = review;
         // Rating-aware expected points: swings in a sharp, low-rated game are
-        // mostly mistakes and misses, not a pile of blunders.
-        expect(white.counts.blunder).toBeLessThanOrEqual(3);
+        // mostly mistakes and misses, not a pile of blunders. (These evals come
+        // without the engine's replies, so the "must lose material" test for
+        // Blunder can't run here; reviewChesscom.test.ts covers that.)
+        expect(white.counts.blunder).toBeLessThanOrEqual(4);
         expect(black.counts.blunder).toBeLessThanOrEqual(2);
         // Punishing the opponent's errors earns Great moves.
         expect(white.counts.great).toBeGreaterThan(0);
@@ -63,11 +65,13 @@ describe("review of a low-rated chess.com game", () => {
         expect(total(black.counts)).toBe(47);
     });
 
-    test("accuracy uses lichess' harsher game formula, not a plain mean", () => {
+    test("accuracy uses a harsher game formula, not a plain mean", () => {
         const review = computeReview(gameTree(SANS, SCORES), extras);
-        expect(review.white.accuracy!).toBeGreaterThan(50);
-        expect(review.white.accuracy!).toBeLessThan(70);
-        expect(review.black.accuracy!).toBeGreaterThan(45);
+        // chess.com: 58.3 / 49.4 (these quick Lc0 evals are noisier than the
+        // Stockfish fixture in reviewChesscom.test.ts, which matches within 5).
+        expect(review.white.accuracy!).toBeGreaterThan(45);
+        expect(review.white.accuracy!).toBeLessThan(65);
+        expect(review.black.accuracy!).toBeGreaterThan(38);
         expect(review.black.accuracy!).toBeLessThan(review.white.accuracy!);
         // Ratings only affect the classifications, not accuracy.
         const unrated = computeReview(gameTree(SANS, SCORES), { bookPlies: 4 });

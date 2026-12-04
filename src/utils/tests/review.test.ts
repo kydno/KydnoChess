@@ -107,9 +107,19 @@ describe("computeReview classifications", () => {
 
     test("a forced mate counts as fully won", () => {
         const { root } = line(["e4", "e5", "Nf3"], [20, 20, 20, 900]);
-        root.children[0].children[0].score = { value: { type: "mate", value: 5 }, wdl: null };
+        const mate = { value: { type: "mate", value: 5 }, wdl: null } as const;
+        // White already had the mate before Black's move (so it isn't a gift).
+        root.children[0].score = mate;
+        root.children[0].children[0].score = mate;
         // Mate in 5 → +9: still winning, at most a small loss.
         expect(["best", "excellent", "good"]).toContain(computeReview(root).points[2].cls);
+    });
+
+    test("letting a mate the opponent just allowed slip away is a Miss", () => {
+        // Black's e5 walks into mate in 5; Nf3 (+9) doesn't take it.
+        const { root } = line(["e4", "e5", "Nf3"], [20, 20, 20, 900]);
+        root.children[0].children[0].score = { value: { type: "mate", value: 5 }, wdl: null };
+        expect(computeReview(root).points[2].cls).toBe("miss");
     });
 
     test("low ratings soften the expected-points loss", () => {
@@ -132,10 +142,33 @@ describe("computeReview classifications", () => {
     });
 
     test("with engine data, only the top move can be Great", () => {
+        // Nf3 keeps the full advantage but isn't the engine's choice: a tie for
+        // the top move (Best), not Great.
         const { root, fens } = line(["e4", "e5", "Nf3"], [20, 20, 200, 205]);
         const review = computeReview(root, {
             engineBest: { [fens[2]]: { best: "f1c4", second: null } },
         });
-        expect(review.points[2].cls).toBe("excellent");
+        expect(review.points[2].cls).toBe("best");
+    });
+
+    test("a big drop that gives no material away is a Mistake, not a Blunder", () => {
+        // +1 → -3 for White after Nf3, but Black's best reply (…Nc6) wins nothing.
+        const { root, fens } = line(["e4", "e5", "Nf3"], [20, 20, 100, -300]);
+        const quiet = computeReview(root, {
+            engineBest: { [fens[3]]: { best: "b8c6", second: null } },
+        });
+        expect(quiet.points[2].cls).toBe("mistake");
+        // Same drop, but the bishop just hangs (…bxa6): a Blunder.
+        const hung = line(["e4", "e5", "Ba6"], [20, 20, 100, -300]);
+        const review = computeReview(hung.root, {
+            engineBest: { [hung.fens[3]]: { best: "b7a6", second: null } },
+        });
+        expect(review.points[2].cls).toBe("blunder");
+        // A capture that can simply be taken back is a trade, not lost material.
+        const trade = line(["e4", "d5", "exd5", "Qxd5", "Nc3"], [20, 20, 20, 20, 100, -300]);
+        const traded = computeReview(trade.root, {
+            engineBest: { [trade.fens[5]]: { best: "d5d2", second: null } },
+        });
+        expect(traded.points[4].cls).toBe("mistake");
     });
 });
