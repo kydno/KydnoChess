@@ -15,6 +15,7 @@ import { useStore } from "jotai";
 import { useTranslation } from "react-i18next";
 import { activeTabAtom, tabsAtom } from "@/state/atoms";
 import { createTab } from "@/utils/tabs";
+import StockfishSetup from "./engines/StockfishSetup";
 import classes from "./Sidebar.module.css";
 
 interface NavbarLinkProps {
@@ -87,6 +88,8 @@ export function SideBar() {
 
   return (
     <>
+      {/* Installs Stockfish when none is registered (renders nothing). */}
+      <StockfishSetup />
       <AppShellSection grow>
         <Stack justify="center" gap={0}>
           {links}

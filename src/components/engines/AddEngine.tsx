@@ -14,23 +14,22 @@ import {
   Text,
 } from "@mantine/core";
 import { useForm } from "@mantine/form";
-import { IconAlertCircle, IconDatabase, IconTrophy } from "@tabler/icons-react";
-import { join, resolve } from "@tauri-apps/api/path";
+import { notifications } from "@mantine/notifications";
+import { IconAlertCircle, IconCpu, IconDatabase, IconTrophy } from "@tabler/icons-react";
 import { useAtom } from "jotai";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { commands } from "@/bindings";
 import { enginesAtom } from "@/state/atoms";
-import { getEnginesDir } from "@/utils/directories";
 import {
+  installDownloadableEngine,
+  isStockfishEngine,
   type LocalEngine,
   type RemoteEngine,
-  requiredEngineSettings,
+  STOCKFISH_ID,
   useDefaultEngines,
 } from "@/utils/engines";
 import { usePlatform } from "@/utils/files";
 import { formatBytes } from "@/utils/format";
-import { unwrap } from "@/utils/unwrap";
 import ProgressButton from "../common/ProgressButton";
 import EngineForm from "./EngineForm";
 
@@ -93,11 +92,11 @@ function AddEngine({
           )}
           <ScrollArea.Autosize mah={720} offsetScrollbars>
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
-              {defaultEngines?.map((engine, i) => (
+              {defaultEngines?.map((engine) => (
                 <EngineCard
                   engine={engine}
-                  engineId={i}
-                  key={i}
+                  progressId={`engine_${engine.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`}
+                  key={engine.name}
                   initInstalled={engines.some((e) => e.name === engine.name)}
                 />
               ))}
@@ -200,11 +199,12 @@ function CloudCard({ engine }: { engine: RemoteEngine }) {
 
 function EngineCard({
   engine,
-  engineId,
+  progressId,
   initInstalled,
 }: {
   engine: LocalEngine;
-  engineId: number;
+  /** Download progress id: by name, so it doesn't depend on the list order. */
+  progressId: string;
   initInstalled: boolean;
 }) {
   const { t } = useTranslation();
@@ -212,50 +212,41 @@ function EngineCard({
   const [inProgress, setInProgress] = useState<boolean>(false);
   const [, setEngines] = useAtom(enginesAtom);
   const downloadEngine = useCallback(
-    async (id: number, url: string) => {
+    async (id: string) => {
       setInProgress(true);
-      const enginesDir = await getEnginesDir();
-      let path = await resolve(enginesDir, `${url.slice(url.lastIndexOf("/") + 1)}`);
-      if (/\.(?:zip|tar|tar\.gz)(?:[?#]|$)/.test(url)) {
-        path = enginesDir;
+      try {
+        const installed = await installDownloadableEngine(engine, id);
+        setEngines(async (prev) => {
+          const list = await prev;
+          // Stockfish gets the stable id the engine defaults refer to.
+          const stableId = isStockfishEngine(installed) && !list.some((e) => e.id === STOCKFISH_ID);
+          return [...list, stableId ? { ...installed, id: STOCKFISH_ID } : installed];
+        });
+      } catch (e) {
+        setInProgress(false);
+        notifications.show({
+          title: t("Common.Error"),
+          message: `${engine.name}: ${e instanceof Error ? e.message : String(e)}`,
+          color: "red",
+        });
       }
-      await commands.downloadFile(`engine_${id}`, url, path, null, null, null);
-      let enginesDirPath = enginesDir;
-      if (enginesDirPath.endsWith("/") || enginesDirPath.endsWith("\\")) {
-        enginesDirPath = enginesDirPath.slice(0, -1);
-      }
-      const enginePath = await join(enginesDirPath, ...engine.path.split("/"));
-      await commands.setFileAsExecutable(enginePath);
-      const config = unwrap(await commands.getEngineConfig(enginePath));
-      setEngines(async (prev) => [
-        ...(await prev),
-        {
-          ...engine,
-          id: crypto.randomUUID(),
-          type: "local",
-          path: enginePath,
-          loaded: true,
-          settings: config.options
-            .filter((o) => requiredEngineSettings.includes(o.value.name))
-            .map((o) => ({
-              name: o.value.name,
-              // @ts-expect-error
-              value: o.value.default,
-            })),
-        },
-      ]);
     },
-    [engine, setEngines],
+    [engine, setEngines, t],
   );
 
   return (
     <Paper withBorder radius="md" p={0} key={engine.name}>
       <Group wrap="nowrap" gap={0} grow>
-        {engine.image && (
-          <Box w="1.75rem" px="xs">
+        <Box w="1.75rem" px="xs">
+          {engine.image ? (
             <Image src={engine.image} alt={engine.name} fit="contain" />
-          </Box>
-        )}
+          ) : (
+            // No logo: a generic chip, centred in the same column the logos use.
+            <Center h="100%">
+              <IconCpu size="3rem" stroke={1.25} style={{ opacity: 0.45 }} />
+            </Center>
+          )}
+        </Box>
         <Box p="sm" flex={1}>
           <Text tt="uppercase" c="dimmed" fw={700} size="xs">
             ENGINE
@@ -272,7 +263,7 @@ function EngineCard({
             <Text size="xs">{formatBytes(engine.downloadSize ?? 0)}</Text>
           </Group>
           <ProgressButton
-            id={`engine_${engineId}`}
+            id={progressId}
             initInstalled={initInstalled}
             labels={{
               completed: t("Common.Installed"),
@@ -282,7 +273,7 @@ function EngineCard({
             }}
             onClick={() => {
               if (!engine.downloadLink) return;
-              downloadEngine(engineId, engine.downloadLink);
+              downloadEngine(progressId);
             }}
             inProgress={inProgress}
             setInProgress={setInProgress}

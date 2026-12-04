@@ -61,6 +61,7 @@ import {
   tabsAtom,
 } from "@/state/atoms";
 import { engineDefaultsAtom } from "@/state/engineDefaults";
+import { preAnalysisRequestedFamily, preAnalysisStoppedFamily } from "@/state/preAnalysis";
 import { positionFromFen } from "@/utils/chessops";
 import type { LocalEngine } from "@/utils/engines";
 import type { GameHeaders } from "@/utils/treeReducer";
@@ -320,6 +321,12 @@ function BoardGame() {
   }, [gameState, gameId, activeTab, store, jotai]);
 
   function changeToAnalysisMode() {
+    // One click: a finished game goes straight into its Game Review (the same as
+    // pressing "Analyze game" there). A game still in progress just opens analysis.
+    if (activeTab && gameState === "gameOver") {
+      jotai.set(preAnalysisStoppedFamily(activeTab), false);
+      jotai.set(preAnalysisRequestedFamily(activeTab), true);
+    }
     setTabs((prev) =>
       prev.map((tab) => (tab.value === activeTab ? { ...tab, type: "analysis" } : tab)),
     );

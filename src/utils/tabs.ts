@@ -7,6 +7,7 @@ import { commands } from "@/bindings";
 import { type FileMetadata, fileMetadataSchema } from "@/components/files/file";
 import type { TreeStoreState } from "@/state/store/tree";
 import { getPGN, parsePGN } from "./chess";
+import type { Session } from "./session";
 import { type GameHeaders, getGameName } from "./treeReducer";
 import { unwrap } from "./unwrap";
 
@@ -94,6 +95,28 @@ export function genID() {
     return S4() + S4();
 }
 
+/** Lower-cased names of the user's linked accounts (Accounts page), read from saved sessions. */
+function accountNames(): string[] {
+    try {
+        const sessions = JSON.parse(localStorage.getItem("sessions") ?? "[]") as Session[];
+        return sessions
+            .flatMap((s) => [s.chessCom?.username, s.lichess?.username, s.player])
+            .filter((n): n is string => !!n)
+            .map((n) => n.toLowerCase());
+    } catch {
+        return [];
+    }
+}
+
+/** Which side the user played in a game, if one of the players is a linked account. */
+export function accountSide(headers: GameHeaders): "white" | "black" | null {
+    const names = accountNames();
+    if (names.length === 0) return null;
+    if (names.includes(headers.white.toLowerCase())) return "white";
+    if (names.includes(headers.black.toLowerCase())) return "black";
+    return null;
+}
+
 export async function createTab({
     tab,
     setTabs,
@@ -124,6 +147,13 @@ export async function createTab({
             if (position) {
                 tree.position = position;
             }
+        }
+        // Your own games open from your side of the board. The app writes
+        // [Orientation "white"] into every PGN it saves (it's the default), so only an
+        // explicit "black" counts as someone having flipped the board on purpose.
+        const side = accountSide(tree.headers);
+        if (side && !/\[Orientation\s+"black"\]/i.test(pgn)) {
+            tree.headers.orientation = side;
         }
         sessionStorage.setItem(id, JSON.stringify({ version: 0, state: tree }));
     }

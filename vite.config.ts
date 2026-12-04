@@ -104,5 +104,7 @@ export default defineConfig({
         // In the browser there is no native menu bar, so present as "linux" to
         // get the in-page title/menu bar. Real OS checks use plugin-os (shimmed).
         "import.meta.env.VITE_PLATFORM": JSON.stringify(isWeb ? "linux" : os.platform()),
+        // True in the browser build (shimmed Tauri APIs), false under the Tauri CLI and Vitest.
+        "import.meta.env.VITE_IS_WEB": JSON.stringify(isWeb),
     },
 });

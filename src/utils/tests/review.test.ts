@@ -96,4 +96,46 @@ describe("computeReview classifications", () => {
         const { root } = line(["e4", "e5"], [20, 25, 30]);
         expect(computeReview(root).points.map((p) => p.cls)).toEqual(["best", "best"]);
     });
+
+    test("a lost or won position that stays so isn't a blunder", () => {
+        // +10 → +5 and -6 → -9 for White: decided games stay decided.
+        const won = line(["e4", "e5", "Nf3"], [20, 20, 1000, 500]);
+        expect(computeReview(won.root).points[2].cls).not.toBe("blunder");
+        const lost = line(["e4", "e5", "Nf3"], [20, 20, -600, -900]);
+        expect(["good", "inaccuracy"]).toContain(computeReview(lost.root).points[2].cls);
+    });
+
+    test("a forced mate counts as fully won", () => {
+        const { root } = line(["e4", "e5", "Nf3"], [20, 20, 20, 900]);
+        root.children[0].children[0].score = { value: { type: "mate", value: 5 }, wdl: null };
+        // Mate in 5 → +9: still winning, at most a small loss.
+        expect(["best", "excellent", "good"]).toContain(computeReview(root).points[2].cls);
+    });
+
+    test("low ratings soften the expected-points loss", () => {
+        // +1.0 → -1.5 for White.
+        const { root } = line(["e4", "e5", "Nf3"], [20, 20, 100, -150]);
+        expect(computeReview(root).points[2].cls).toBe("blunder");
+        const rated = computeReview(root, { ratings: { white: 500, black: 500 } });
+        expect(rated.points[2].cls).toBe("mistake");
+    });
+
+    test("punishing the opponent's mistake is Great; handing it back is a Miss", () => {
+        // Black's e5 throws away ~1.5 pawns; White keeps it (Great) or gives it back (Miss).
+        const kept = line(["e4", "e5", "Nf3"], [20, 20, 200, 205]);
+        expect(computeReview(kept.root).points[2].cls).toBe("great");
+        const missed = line(["e4", "e5", "Nf3"], [20, 20, 200, 20]);
+        expect(computeReview(missed.root).points[2].cls).toBe("miss");
+        // Giving back far more than the gift is an error of its own.
+        const worse = line(["e4", "e5", "Nf3"], [20, 20, 200, -400]);
+        expect(computeReview(worse.root).points[2].cls).toBe("blunder");
+    });
+
+    test("with engine data, only the top move can be Great", () => {
+        const { root, fens } = line(["e4", "e5", "Nf3"], [20, 20, 200, 205]);
+        const review = computeReview(root, {
+            engineBest: { [fens[2]]: { best: "f1c4", second: null } },
+        });
+        expect(review.points[2].cls).toBe("excellent");
+    });
 });

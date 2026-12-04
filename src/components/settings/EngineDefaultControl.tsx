@@ -53,7 +53,8 @@ export default function EngineDefaultControl({ role }: { role: EngineRole }) {
   const current = defaults[role];
   const selected = localEngines.find((e) => e.id === current.engineId) ?? null;
 
-  // Known Lc0 networks suggest a node budget for this role (Maia: always 1).
+  // Known engines (Stockfish, Lc0 networks) suggest a node budget for this role
+  // (Maia: always 1).
   // Hidden while the value already matches, so it collapses away once clicked.
   const network = selected ? findLc0Network(selected) : null;
   const suggestion = network ? network.nodes[role] : null;
@@ -129,7 +130,7 @@ export default function EngineDefaultControl({ role }: { role: EngineRole }) {
             {network && suggestion != null && (
               <UnstyledButton
                 className={classes.suggestion}
-                title={`Suggested for ${network.name} as ${ROLE_LABEL[role]} on a GTX 1660 Super-class GPU. Click to use it.`}
+                title={`Suggested for ${network.name} as ${ROLE_LABEL[role]} on ${network.hardware}. Click to use it.`}
                 onClick={() => update({ nodes: suggestion })}
               >
                 Suggested: {suggestion.toLocaleString("en-US")}{" "}

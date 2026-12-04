@@ -53,10 +53,19 @@ export function useBookPlies(): number {
     return data ?? 0;
 }
 
-/** Book moves and the analysis' engine top moves, for computeReview / classifyAt. */
+/**
+ * Book moves, the analysis' engine top moves and the players' ratings, for
+ * computeReview / classifyAt.
+ */
 export function useReviewExtras(): ReviewExtras {
     const tab = useAtomValue(activeTabAtom) ?? "";
     const engineBest = useAtomValue(engineBestFamily(tab));
     const bookPlies = useBookPlies();
-    return useMemo(() => ({ bookPlies, engineBest }), [bookPlies, engineBest]);
+    const store = useContext(TreeStateContext)!;
+    const whiteElo = useStore(store, (s) => s.headers.white_elo ?? null);
+    const blackElo = useStore(store, (s) => s.headers.black_elo ?? null);
+    return useMemo(
+        () => ({ bookPlies, engineBest, ratings: { white: whiteElo, black: blackElo } }),
+        [bookPlies, engineBest, whiteElo, blackElo],
+    );
 }

@@ -41,7 +41,7 @@ describe("findLc0Network", () => {
     test("does not match other networks or engines", () => {
         expect(findLc0Network(lc0("x", "/n/BT4-1024x15x32h-swa-6147500.pb.gz"))).toBeNull();
         expect(findLc0Network(lc0("x", "/n/maia-2000.pb.gz"))).toBeNull();
-        expect(findLc0Network({ id: "stockfish", settings: [] })).toBeNull();
+        expect(findLc0Network({ id: "my-engine", settings: [] })).toBeNull();
         expect(findLc0Network({ id: null })).toBeNull();
     });
 
@@ -72,7 +72,7 @@ describe("engineElo", () => {
     });
 
     test("unknown engines have no elo", () => {
-        expect(engineElo({ id: "stockfish" })).toBeNull();
+        expect(engineElo({ id: "some-other-engine" })).toBeNull();
         expect(engineElo(lc0("x", "/n/unknown-net.pb.gz"))).toBeNull();
     });
 });
@@ -96,7 +96,14 @@ describe("suggestedNodes", () => {
     });
 
     test("no suggestion for unknown engines", () => {
-        expect(suggestedNodes({ id: "stockfish" }, "analysis")).toBeNull();
+        expect(suggestedNodes({ id: "some-uuid" }, "analysis")).toBeNull();
+    });
+
+    test("Stockfish (stable id) has suggestions and an Elo", () => {
+        expect(suggestedNodes({ id: "stockfish" }, "analysis")).toBe(1_500_000);
+        expect(suggestedNodes({ id: "stockfish" }, "evalBar")).toBe(200_000);
+        expect(engineElo({ id: "stockfish" })).toBe(3635);
+        expect(engineElo({ id: "stockfish", elo: 3700 })).toBe(3700);
     });
 
     test("the built-in engine defaults match the suggestions", () => {

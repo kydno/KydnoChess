@@ -1,12 +1,12 @@
 import { ActionIcon, Box, Group, Kbd } from "@mantine/core";
 import { IconCheck, IconX } from "@tabler/icons-react";
-import { platform } from "@tauri-apps/plugin-os";
 import cx from "clsx";
 import { useAtom } from "jotai";
 import { useState } from "react";
 import { useRecordHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { keyMapAtom } from "@/state/keybinds";
+import { shortcutParts } from "@/utils/shortcuts";
 import classes from "./KeybindInput.module.css";
 
 function KeybindInput({
@@ -40,35 +40,14 @@ function KeybindInput({
   );
 }
 
-const mapToOs = (key: string): string => {
-  const isMacos = platform() === "macos";
-
-  if (!isMacos) {
-    return key === "meta" ? "ctrl" : key;
-  }
-
-  if (key === "meta" || key === "cmd") {
-    return "⌘";
-  } else if (key === "ctrl") {
-    return "⌃";
-  } else if (key === "shift") {
-    return "⇧";
-  } else if (key === "alt") {
-    return "⌥";
-  }
-
-  return key;
-};
-
 function KbdDisplay({ keys, hovering }: { keys: string; hovering: boolean }) {
-  const splitted = keys.split("+");
+  const parts = shortcutParts(keys);
   return (
-    <Group>
-      {splitted.map(mapToOs).map((key, i) => (
-        <Group key={key}>
-          <Kbd className={cx({ [classes.kbd]: hovering })}>{key}</Kbd>
-          {i !== splitted.length - 1 && "+"}
-        </Group>
+    <Group gap={4}>
+      {parts.map((key, i) => (
+        <Kbd key={`${i}-${key}`} className={cx({ [classes.kbd]: hovering })}>
+          {key}
+        </Kbd>
       ))}
     </Group>
   );

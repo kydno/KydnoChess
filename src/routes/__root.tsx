@@ -30,6 +30,7 @@ import {
 } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { openFile } from "@/utils/files";
+import { IS_WEB } from "@/utils/platform";
 import { createTab } from "@/utils/tabs";
 
 type MenuGroup = {
@@ -93,7 +94,9 @@ export const Route = createRootRouteWithContext<{
 });
 
 function RootLayout() {
-  const isNative = useAtomValue(nativeBarAtom);
+  // The browser has no native title bar, so the in-page one is always used there
+  // (also when an old "native-bar" setting is still stored).
+  const isNative = useAtomValue(nativeBarAtom) && !IS_WEB;
   const navigate = useNavigate();
 
   const [, setTabs] = useAtom(tabsAtom);
@@ -173,6 +176,8 @@ function RootLayout() {
   useHotkeys(keyMap.OPEN_FILE.keys, openNewFile);
   useHotkeys(keyMap.TOGGLE_SIDEBAR.keys, toggleSidebar);
   useHotkeys(keyMap.TOGGLE_TAB_BAR.keys, toggleTabBar);
+  // Desktop opens Settings via the native menu accelerator; the browser needs a page hotkey.
+  useHotkeys(keyMap.OPEN_SETTINGS?.keys ?? "", openSettings, { enabled: IS_WEB });
   const [opened, setOpened] = useState(false);
 
   const isMacOS = platform() === "macos";
@@ -189,8 +194,10 @@ function RootLayout() {
     action: checkForUpdates,
   };
 
+  // In the browser there is no updater, and hiding or quitting the app (window.close())
+  // is ignored by browsers, so those items are desktop-only.
   const appMenu: MenuGroup = {
-    label: "Application Menu",
+    label: "KydnoChess",
     options: [
       {
         label: t("Menu.Application.About", {
@@ -199,25 +206,29 @@ function RootLayout() {
         id: aboutOption.id,
         action: aboutOption.action,
       },
-      checkForUpdatesOption,
+      ...(IS_WEB ? [] : [checkForUpdatesOption]),
       { label: "divider" },
       {
         label: t("SideBar.Settings") + "...",
         id: "settings",
-        shortcut: "cmd+,",
+        shortcut: IS_WEB ? keyMap.OPEN_SETTINGS?.keys : "cmd+,",
         action: openSettings,
       },
-      {
-        label: t("Menu.Application.Hide"),
-        item: "Hide",
-      },
-      { label: "divider" },
-      {
-        label: t("Menu.Application.Quit", {
-          defaultValue: t("Menu.File.Exit"),
-        }),
-        item: "Quit",
-      },
+      ...(IS_WEB
+        ? []
+        : [
+            {
+              label: t("Menu.Application.Hide"),
+              item: "Hide" as const,
+            },
+            { label: "divider" },
+            {
+              label: t("Menu.Application.Quit", {
+                defaultValue: t("Menu.File.Exit"),
+              }),
+              item: "Quit" as const,
+            },
+          ]),
     ],
   };
 
@@ -271,7 +282,7 @@ function RootLayout() {
             shortcut: keyMap.OPEN_FILE.keys,
             action: openNewFile,
           },
-          ...(!isMacOS
+          ...(!isMacOS && !IS_WEB
             ? [
                 {
                   label: t("Menu.File.Exit"),
@@ -305,7 +316,8 @@ function RootLayout() {
           {
             label: t("Menu.View.Reload"),
             id: "reload",
-            shortcut: "Ctrl+R",
+            // In the browser this is the browser's own reload shortcut (⌘R / Ctrl+R).
+            shortcut: IS_WEB ? "mod+r" : "Ctrl+R",
             action: () => location.reload(),
           },
           {
@@ -353,8 +365,9 @@ function RootLayout() {
               await openPath(path);
             },
           },
-          { label: "divider" },
-          ...(!isMacOS ? [checkForUpdatesOption, aboutOption] : []),
+          ...(!isMacOS
+            ? [{ label: "divider" }, ...(IS_WEB ? [] : [checkForUpdatesOption]), aboutOption]
+            : []),
         ],
       },
     ],

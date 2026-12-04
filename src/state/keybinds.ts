@@ -1,8 +1,17 @@
 import { platform } from "@tauri-apps/plugin-os";
 import { atomWithStorage } from "jotai/utils";
 import type { SyncStorage, SyncStringStorage } from "jotai/vanilla/utils/atomWithStorage";
+import { IS_WEB } from "@/utils/platform";
 
-const meta = platform() === "macos" ? "cmd" : "ctrl";
+const isMacOS = platform() === "macos";
+const meta = isMacOS ? "cmd" : "ctrl";
+
+// In the browser, ⌘T / ⌘W / ⌘⇧T / ⌘, (Ctrl+… elsewhere) belong to the browser and never
+// reach the page, so the web build uses combos browsers leave alone: Control on macOS
+// (⌃T, ⌃W, ⌃⇧T, ⌃,) and Alt elsewhere. Control rather than Option on macOS because Option
+// changes the typed character (⌥W gives "∑"), which key-based hotkey matching misses.
+// "comma" rather than "," because react-hotkeys-hook splits hotkey lists on ",".
+const webMod = isMacOS ? "ctrl" : "alt";
 
 type Keybind = {
     name: string;
@@ -12,8 +21,8 @@ type Keybind = {
 type KeyMap = { [key: string]: Keybind };
 
 const keys: KeyMap = {
-    NEW_TAB: { name: "New tab", keys: `${meta}+t` },
-    CLOSE_TAB: { name: "Close tab", keys: `${meta}+w` },
+    NEW_TAB: { name: "New tab", keys: IS_WEB ? `${webMod}+t` : `${meta}+t` },
+    CLOSE_TAB: { name: "Close tab", keys: IS_WEB ? `${webMod}+w` : `${meta}+w` },
     OPEN_FILE: { name: "Open File", keys: `${meta}+o` },
     SAVE_FILE: { name: "Save File", keys: `${meta}+s` },
     COPY_PGN: { name: "Copy PGN", keys: `${meta}+k` },
@@ -56,7 +65,20 @@ const keys: KeyMap = {
     PREVIOUS_GAME: { name: "Previous game", keys: "pageup" },
     NEXT_GAME: { name: "Next game", keys: "pagedown" },
     TOGGLE_SIDEBAR: { name: "Toggle Sidebar", keys: `${meta}+shift+b` },
-    TOGGLE_TAB_BAR: { name: "Toggle Tab Bar", keys: `${meta}+shift+t` },
+    TOGGLE_TAB_BAR: {
+        name: "Toggle Tab Bar",
+        keys: IS_WEB ? `${webMod}+shift+t` : `${meta}+shift+t`,
+    },
+    // Desktop opens Settings through the native menu accelerator (⌘,), so this is web-only.
+    ...(IS_WEB ? { OPEN_SETTINGS: { name: "Open settings", keys: `${webMod}+comma` } } : {}),
+};
+
+// Saved keybinds still holding a browser-reserved default are moved to the new default.
+// Anything the user customised to some other value is left alone.
+const browserReservedDefaults: Record<string, string[]> = {
+    NEW_TAB: ["cmd+t", "ctrl+t", "meta+t", "mod+t"],
+    CLOSE_TAB: ["cmd+w", "ctrl+w", "meta+w", "mod+w"],
+    TOGGLE_TAB_BAR: ["cmd+shift+t", "ctrl+shift+t", "meta+shift+t", "mod+shift+t"],
 };
 
 export const keyMapAtom = atomWithStorage("keybinds", keys, defaultStorage(keys, localStorage));
@@ -69,6 +91,14 @@ function defaultStorage(defaults: KeyMap, storage: SyncStringStorage): SyncStora
                 return initialValue;
             }
             const parsed = JSON.parse(storedValue);
+            if (IS_WEB) {
+                for (const [key, reserved] of Object.entries(browserReservedDefaults)) {
+                    const saved = parsed[key]?.keys;
+                    if (typeof saved === "string" && reserved.includes(saved.toLowerCase())) {
+                        parsed[key] = { ...parsed[key], keys: defaults[key].keys };
+                    }
+                }
+            }
             for (const key in defaults) {
                 if (!(key in parsed)) {
                     parsed[key] = defaults[key];

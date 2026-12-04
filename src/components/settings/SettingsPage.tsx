@@ -6,7 +6,6 @@ import {
   ScrollArea,
   Select,
   Stack,
-  Switch,
   Table,
   Tabs,
   Text,
@@ -25,14 +24,12 @@ import {
   IconMouse,
   IconReload,
   IconSearch,
-  IconShield,
   IconVolume,
 } from "@tabler/icons-react";
 import { useLoaderData } from "@tanstack/react-router";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useAtom, useAtomValue } from "jotai";
 import { RESET } from "jotai/utils";
-import posthog from "posthog-js";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -63,9 +60,9 @@ import {
   storedDocumentDirAtom,
   storedEnginesDirAtom,
   storedPuzzlesDirAtom,
-  telemetryEnabledAtom,
 } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
+import { IS_WEB } from "@/utils/platform";
 import FileInput from "../common/FileInput";
 import BoardSelect from "./BoardSelect";
 import ColorControl from "./ColorControl";
@@ -93,8 +90,7 @@ type SettingCategory =
   | "keybinds"
   | "directories"
   | "repertoire"
-  | "engineDefaults"
-  | "privacy";
+  | "engineDefaults";
 
 interface SettingItem {
   id: string;
@@ -148,31 +144,6 @@ function SettingRow({
       </div>
       {children}
     </Group>
-  );
-}
-
-function TelemetrySwitch() {
-  const { t } = useTranslation();
-  const [enabled, setEnabled] = useAtom(telemetryEnabledAtom);
-  return (
-    <Switch
-      onLabel={t("Common.On")}
-      offLabel={t("Common.Off")}
-      size="lg"
-      checked={enabled}
-      onChange={(event) => {
-        const newValue = event.currentTarget.checked;
-        setEnabled(newValue);
-        if (newValue) {
-          posthog.opt_in_capturing();
-        } else {
-          posthog.opt_out_capturing();
-        }
-      }}
-      styles={{
-        track: { cursor: "pointer" },
-      }}
-    />
   );
 }
 
@@ -499,7 +470,9 @@ export default function Page() {
           />
         ),
       },
-      ...(import.meta.env.VITE_PLATFORM === "win32" || import.meta.env.VITE_PLATFORM === "linux"
+      // No title bar choice in the browser: the page always uses the in-page bar.
+      ...(!IS_WEB &&
+      (import.meta.env.VITE_PLATFORM === "win32" || import.meta.env.VITE_PLATFORM === "linux")
         ? [
             {
               id: "title-bar",
@@ -771,15 +744,6 @@ export default function Page() {
         render: () => <LlmEffortControl />,
         visible: llmHasKey && llmHasModel,
       },
-      // Privacy settings
-      {
-        id: "telemetry",
-        category: "privacy",
-        title: t("Settings.Privacy.Telemetry"),
-        description: t("Settings.Privacy.Telemetry.Desc"),
-        keywords: ["telemetry", "privacy", "analytics", "tracking"],
-        render: () => <TelemetrySwitch />,
-      },
     ],
     [
       t,
@@ -865,11 +829,6 @@ export default function Page() {
         description:
           "Which engine to use for hints, opponents, analysis and the eval bar, and how many nodes each searches",
         icon: <IconCpu size="1rem" />,
-      },
-      privacy: {
-        title: t("Settings.Privacy"),
-        description: t("Settings.Privacy.Desc"),
-        icon: <IconShield size="1rem" />,
       },
     }),
     [t],
@@ -1007,9 +966,6 @@ export default function Page() {
             <Tabs.Tab value="engineDefaults" leftSection={<IconCpu size="1rem" />}>
               Engine Defaults
             </Tabs.Tab>
-            <Tabs.Tab value="privacy" leftSection={<IconShield size="1rem" />}>
-              {t("Settings.Privacy")}
-            </Tabs.Tab>
           </Tabs.List>
           <Stack flex={1} px="md">
             <ScrollArea>
@@ -1133,16 +1089,6 @@ export default function Page() {
                     searches
                   </Text>
                   {renderCategorySettings("engineDefaults")}
-                </Tabs.Panel>
-
-                <Tabs.Panel value="privacy">
-                  <Text size="lg" fw={500} className={classes.title}>
-                    {t("Settings.Privacy")}
-                  </Text>
-                  <Text size="xs" c="dimmed" mt={3} mb="lg">
-                    {t("Settings.Privacy.Desc")}
-                  </Text>
-                  {renderCategorySettings("privacy")}
                 </Tabs.Panel>
               </Card>
             </ScrollArea>

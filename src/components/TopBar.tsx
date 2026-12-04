@@ -2,6 +2,8 @@ import { Box, Button, Center, Group, Image, Menu, Text } from "@mantine/core";
 import { useColorScheme } from "@mantine/hooks";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useEffect, useState } from "react";
+import { IS_WEB } from "@/utils/platform";
+import { formatShortcut } from "@/utils/shortcuts";
 import classes from "./TopBar.module.css";
 
 const appWindow = getCurrentWebviewWindow();
@@ -82,6 +84,8 @@ function TopBar({ menuActions }: { menuActions: MenuGroup[] }) {
   const [isMaximized, setIsMaximized] = useState(false);
 
   useEffect(() => {
+    // The browser tab has no window to minimize, maximize or close.
+    if (IS_WEB) return;
     const checkMaximized = async () => {
       const maximized = await appWindow.isMaximized();
       setIsMaximized(maximized);
@@ -144,7 +148,7 @@ function TopBar({ menuActions }: { menuActions: MenuGroup[] }) {
                         rightSection={
                           option.shortcut && (
                             <Text size="xs" c="dimmed">
-                              {option.shortcut}
+                              {formatShortcut(option.shortcut)}
                             </Text>
                           )
                         }
@@ -160,24 +164,31 @@ function TopBar({ menuActions }: { menuActions: MenuGroup[] }) {
           </Group>
         </Group>
       </Box>
-      <Box>
-        <Group gap={0} data-tauri-drag-region>
-          <Center h="2.25rem" w={45} onClick={() => appWindow.minimize()} className={classes.icon}>
-            <IconMinimize />
-          </Center>
-          <Center
-            h="2.25rem"
-            w={45}
-            onClick={() => appWindow.toggleMaximize()}
-            className={classes.icon}
-          >
-            {isMaximized ? <IconMaximize /> : <IconSquare />}
-          </Center>
-          <Center h="2.25rem" w={45} onClick={() => appWindow.close()} className={classes.close}>
-            <IconX />
-          </Center>
-        </Group>
-      </Box>
+      {!IS_WEB && (
+        <Box>
+          <Group gap={0} data-tauri-drag-region>
+            <Center
+              h="2.25rem"
+              w={45}
+              onClick={() => appWindow.minimize()}
+              className={classes.icon}
+            >
+              <IconMinimize />
+            </Center>
+            <Center
+              h="2.25rem"
+              w={45}
+              onClick={() => appWindow.toggleMaximize()}
+              className={classes.icon}
+            >
+              {isMaximized ? <IconMaximize /> : <IconSquare />}
+            </Center>
+            <Center h="2.25rem" w={45} onClick={() => appWindow.close()} className={classes.close}>
+              <IconX />
+            </Center>
+          </Group>
+        </Box>
+      )}
     </Group>
   );
 }

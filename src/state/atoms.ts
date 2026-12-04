@@ -27,8 +27,13 @@ import { type Position, positionSchema } from "@/components/files/opening";
 import type { LocalOptions } from "@/components/panels/database/DatabasePanel";
 import { positionFromFen, swapMove } from "@/utils/chessops";
 import type { SuccessDatabaseInfo } from "@/utils/db";
-import { type Engine, type EngineSettings, engineSchema } from "@/utils/engines";
-import { readEngineDefaults } from "./engineDefaults";
+import {
+    type Engine,
+    type EngineSettings,
+    engineSchema,
+    withStableStockfishId,
+} from "@/utils/engines";
+import { readEngineDefaults, rememberLegacyStockfishId } from "./engineDefaults";
 import {
     type LichessGamesOptions,
     lichessGamesOptionsSchema,
@@ -85,7 +90,10 @@ export const currentTabAtom = atom(
     (get) => {
         const tabs = get(tabsAtom);
         const activeTab = get(activeTabAtom);
-        return tabs.find((tab) => tab.value === activeTab);
+        // After a page reload the saved active tab can point at a tab that no longer
+        // exists. The boards page repairs that, but pages like Databases (whose game
+        // preview reads per-tab settings) would otherwise crash with "No tab selected".
+        return tabs.find((tab) => tab.value === activeTab) ?? tabs[0];
     },
     (get, set, newValue: Tab | ((currentTab: Tab) => Tab)) => {
         const tabs = get(tabsAtom);
@@ -179,8 +187,10 @@ const enginesFileStorage: AsyncStringStorage = {
     },
 };
 
-const enginesSchema = zodArray(engineSchema).transform((engines) => {
+const enginesSchema = zodArray(engineSchema).transform((parsed) => {
     const ids = new Set<string>();
+    // Stockfish gets the stable id "stockfish" (Settings → Engine Defaults refers to it).
+    const engines = withStableStockfishId(parsed, rememberLegacyStockfishId);
 
     return engines.map((engine) => {
         if (ids.has(engine.id)) {
@@ -274,9 +284,6 @@ export const nativeBarAtom = atomWithStorage<boolean>("native-bar", false);
 export const isCompactLayoutAtom = atom<boolean>(false);
 export const showSidebarAtom = atomWithStorage<boolean>("show-sidebar", true);
 export const showTabBarAtom = atomWithStorage<boolean>("show-tabbar", true);
-export const telemetryEnabledAtom = atomWithStorage<boolean>("telemetry-enabled", true, undefined, {
-    getOnInit: true,
-});
 
 // Recent Files
 
@@ -523,7 +530,7 @@ export const currentPuzzleAtom = tabValue(currentPuzzleFamily);
 // Game
 
 type GameState = "settingUp" | "playing" | "gameOver";
-const gameStateFamily = atomFamily((_tab: string) => atom<GameState>("settingUp"));
+export const gameStateFamily = atomFamily((_tab: string) => atom<GameState>("settingUp"));
 export const currentGameStateAtom = tabValue(gameStateFamily);
 
 const playersFamily = atomFamily((_tab: string) =>

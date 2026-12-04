@@ -1,6 +1,7 @@
 /**
- * Known Lc0 networks: a representative Elo for each, and the node budget we
- * suggest per engine role (Settings → Engine Defaults).
+ * Known Lc0 networks (plus Stockfish, the default engine): a representative Elo
+ * for each, and the node budget we suggest per engine role (Settings → Engine
+ * Defaults).
  *
  * Engines registered without an `elo` (for example the hand-made entries in
  * engines.json) are matched here by engine id or by the file name of their
@@ -36,8 +37,8 @@
  *
  * ## Suggested nodes per role
  *
- * Sized for a GTX 1660 Super-class GPU, matching DEFAULT_ENGINE_DEFAULTS in
- * src/state/engineDefaults.ts: BT4 searches roughly 1,000 nodes/s there and LD2
+ * Sized for a GTX 1660 Super-class GPU (these were the defaults before Stockfish
+ * became the default for every role in src/state/engineDefaults.ts): BT4 searches roughly 1,000 nodes/s there and LD2
  * roughly 10,000 nodes/s, so 1,000 and 10,000 nodes are about a second per move
  * for analysis, hints and the eval bar. As an opponent the big nets are already
  * far stronger than any human, so half a second per move keeps the game quick.
@@ -60,6 +61,8 @@ export type Lc0Network = {
     ids: string[];
     /** Matches the file name (no folders, lower-cased) of the WeightsFile option. */
     weights: RegExp;
+    /** Hardware the suggested node budgets are sized for (shown in a tooltip). */
+    hardware: string;
 };
 
 const everyRole = (n: number): Record<EngineRole, number> => ({
@@ -71,7 +74,22 @@ const everyRole = (n: number): Record<EngineRole, number> => ({
 
 const MAIA_LEVELS = [1100, 1200, 1300, 1400, 1500, 1600, 1700, 1800, 1900] as const;
 
+const GPU = "a GTX 1660 Super-class GPU";
+
 export const LC0_NETWORKS: readonly Lc0Network[] = [
+    {
+        // Not an Lc0 network, but the default engine for every role, so its
+        // suggested budgets live here too (matched by its stable id only). They
+        // equal DEFAULT_ENGINE_DEFAULTS: ~1.6M nodes/s on one thread of an Apple M5.
+        // Elo: Stockfish 19 on the same CCRL 40/15 scale as the Download card.
+        key: "stockfish",
+        name: "Stockfish",
+        elo: 3635,
+        nodes: { analysis: 1_500_000, hint: 300_000, evalBar: 200_000, opponent: 1_000_000 },
+        ids: ["stockfish"],
+        weights: /$^/,
+        hardware: "a laptop CPU (one thread)",
+    },
     {
         key: "bt4-it332",
         name: "BT4-it332",
@@ -81,6 +99,7 @@ export const LC0_NETWORKS: readonly Lc0Network[] = [
         // "BT4-it332.pb.gz" (renamed) or the official
         // "BT4-1024x15x32h-swa-6147500-policytune-332.pb.gz".
         weights: /^bt4-(?:it332|1024x15x32h-swa-6147500-policytune-332)\b/,
+        hardware: GPU,
     },
     {
         key: "little-demon-2",
@@ -89,6 +108,7 @@ export const LC0_NETWORKS: readonly Lc0Network[] = [
         nodes: { analysis: 10_000, hint: 10_000, evalBar: 10_000, opponent: 5_000 },
         ids: ["lc0-little-demon-2", "lc0-ld2"],
         weights: /^(?:ld2|little[-_ ]?demon[-_ ]?2)\b/,
+        hardware: GPU,
     },
     ...MAIA_LEVELS.map((level): Lc0Network => ({
         key: `maia-${level}`,
@@ -97,6 +117,7 @@ export const LC0_NETWORKS: readonly Lc0Network[] = [
         nodes: everyRole(1),
         ids: [`lc0-maia-${level}`],
         weights: new RegExp(`^maia[-_]?${level}\\b`),
+        hardware: GPU,
     })),
 ];
 

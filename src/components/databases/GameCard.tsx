@@ -10,13 +10,14 @@ import {
 } from "@mantine/core";
 import { IconTrash, IconZoomCheck } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
-import { useAtom, useSetAtom } from "jotai";
+import { useAtom, useSetAtom, useStore } from "jotai";
 import { useTranslation } from "react-i18next";
 import { useSWRConfig } from "swr";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { unwrap } from "@/utils/unwrap";
 import { commands, type NormalizedGame } from "@/bindings";
 import { activeTabAtom, tabsAtom } from "@/state/atoms";
+import { preAnalysisRequestedFamily } from "@/state/preAnalysis";
 import { createTab } from "@/utils/tabs";
 import GamePreview from "./GamePreview";
 import GameInfo from "../common/GameInfo";
@@ -36,6 +37,7 @@ function GameCard({
 
   const [, setTabs] = useAtom(tabsAtom);
   const setActiveTab = useSetAtom(activeTabAtom);
+  const jotai = useStore();
 
   return (
     <Paper shadow="sm" p="sm" withBorder h="100%">
@@ -47,8 +49,8 @@ function GameCard({
               variant="light"
               size="xs"
               leftSection={<IconZoomCheck size="1rem" stroke={1.5} />}
-              onClick={() => {
-                createTab({
+              onClick={async () => {
+                const id = await createTab({
                   tab: {
                     name: `${game.white} - ${game.black}`,
                     type: "analysis",
@@ -63,6 +65,9 @@ function GameCard({
                     gameId: game.id,
                   },
                 });
+                // One click: start the Game Review right away (finished games only;
+                // a game with evaluations from an earlier review just shows them).
+                jotai.set(preAnalysisRequestedFamily(id), true);
                 navigate({ to: "/" });
               }}
             >

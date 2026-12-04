@@ -8,7 +8,13 @@ import { useTranslation } from "react-i18next";
 import { Mosaic, type MosaicNode } from "react-mosaic-component";
 import { match } from "ts-pattern";
 import { commands } from "@/bindings";
-import { activeTabAtom, isCompactLayoutAtom, showTabBarAtom, tabsAtom } from "@/state/atoms";
+import {
+  activeTabAtom,
+  gameStateFamily,
+  isCompactLayoutAtom,
+  showTabBarAtom,
+  tabsAtom,
+} from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { createDebouncedSessionStorage } from "@/state/store/debouncedStorage";
 import { createTreeStore } from "@/state/store/tree";
@@ -334,6 +340,20 @@ const compactWindowsStateAtom = atomWithStorage<WindowsState>("compactWindowsSta
   currentNode: defaultCompactNode,
 });
 
+/** Gives the top-right pane (game setup) most of the right column, wherever it sits. */
+function withTallTopRight(node: MosaicNode<ViewId>): MosaicNode<ViewId> {
+  if (typeof node === "string") return node;
+  if (node.direction === "column" && node.first === "topRight" && node.second === "bottomRight") {
+    // Leaves the bottom pane just enough height for its tool column (edit position etc.).
+    return { ...node, splitPercentage: 72 };
+  }
+  return {
+    ...node,
+    first: withTallTopRight(node.first),
+    second: withTallTopRight(node.second),
+  };
+}
+
 function TabSwitch({ tab }: { tab: Tab }) {
   const { ref: containerRef, width } = useElementSize();
   const setIsCompactLayout = useSetAtom(isCompactLayoutAtom);
@@ -346,19 +366,28 @@ function TabSwitch({ tab }: { tab: Tab }) {
   const [windowsState, setWindowsState] = useAtom(windowsStateAtom);
   const [compactWindowsState, setCompactWindowsState] = useAtom(compactWindowsStateAtom);
 
-  const currentLayoutNode = isCompact
+  const savedLayoutNode = isCompact
     ? (compactWindowsState.currentNode ?? defaultCompactNode)
     : (windowsState.currentNode ?? defaultWideNode);
 
+  // Before a game starts the move list is empty, so the game setup form (players,
+  // time, hints, engine strength) gets most of the right column instead of
+  // scrolling inside half of it. The saved layout comes back once the game starts.
+  const gameState = useAtomValue(gameStateFamily(tab.value));
+  const settingUp = tab.type === "play" && gameState === "settingUp";
+  const currentLayoutNode = settingUp ? withTallTopRight(savedLayoutNode) : savedLayoutNode;
+
   const handleLayoutChange = useCallback(
     (currentNode: MosaicNode<ViewId> | null) => {
+      // Layout tweaks made during game setup are temporary; don't save them.
+      if (settingUp) return;
       if (isCompact) {
         setCompactWindowsState({ currentNode });
       } else {
         setWindowsState({ currentNode });
       }
     },
-    [isCompact, setCompactWindowsState, setWindowsState],
+    [isCompact, settingUp, setCompactWindowsState, setWindowsState],
   );
 
   return (
