@@ -1,6 +1,6 @@
 [package]
 name = "kydnochess"
-version = "1.0.4"
+version = "1.0.5"
 description = "KydnoChess: chess analysis, review and training (a fork of En Croissant)"
 authors = ["Francisco Salgueiro <fgcdbs@gmail.com>"]
 license = "GPL-3.0-only"

@@ -19,6 +19,22 @@ to run it.
   to set a specific version, e.g. for a minor or major release the user asks for).
 - Use the new version in the commit message, e.g. `v1.0.3: <summary>`.
 
+### Beta vs normal releases
+
+- The version number is always plain `X.Y.Z` (no `-beta` suffix: the bump script and
+  the Windows installer only take numbers). "Beta" is a label, not part of the number.
+- **Beta** = shipped but not verified enough yet (e.g. Game Review tuned on a single
+  chess.com game). Mark it by ending the commit message with `(beta)`, e.g.
+  `v1.0.4: Stockfish defaults, review rework (beta)`, and keep the work on a beta
+  branch named after the version it started from (e.g. `v1.0.4-beta`).
+- **Normal** = verified (tests plus a real check, e.g. matching chess.com on more than
+  one game) and on `main`. Only the user decides when beta work is ready.
+- Promoting beta work to a normal release: the beta commits that aren't on `main` yet
+  become **one** commit with **one** version (the next patch after `main`'s), without
+  `(beta)`, and `main` moves to it. Fix-ups made while a version is still beta are folded
+  into it instead of each getting a release of their own. Rewriting already-pushed
+  history needs a force-push: confirm with the user first.
+
 ## Branding
 
 - The product name is **KydnoChess** everywhere users can see it.

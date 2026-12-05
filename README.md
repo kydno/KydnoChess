@@ -84,7 +84,9 @@ local server and the desktop window is turned off.
 
 KydnoChess started at **v1.0.0**. Every commit bumps the patch version by one
 (1.0.0 → 1.0.1 → …): run `node scripts/bump-version.mjs` as part of each commit.
-See [CLAUDE.md](./CLAUDE.md) for details.
+Work that isn't verified yet is released as **beta**: same plain version number,
+commit message ending in `(beta)`, kept on a `vX.Y.Z-beta` branch. Once it's verified
+it lands on `main` as one normal release. See [CLAUDE.md](./CLAUDE.md) for details.
 
 ## Credits
 

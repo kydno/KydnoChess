@@ -1,5 +1,6 @@
 import { type Color, makeUci, parseUci } from "chessops";
 import { normalizeMove } from "chessops/chess";
+import { makeFen } from "chessops/fen";
 import type { Score } from "@/bindings";
 import { positionFromFen } from "@/utils/chessops";
 import { getWinChance, normalizeScore } from "@/utils/score";
@@ -106,16 +107,21 @@ export type ReviewExtras = {
 
 /**
  * chess.com's expected-points model depends on the players' rating: at low
- * ratings an engine advantage converts into a win much less reliably, so the
- * same eval swing costs fewer expected points. We model that by flattening
- * the (lichess) win-chance curve: the eval is multiplied by this factor before
- * it goes through the curve. 1 = the plain curve (strong players, or unknown
- * rating); it falls to 0.45 for beginners. chess.com doesn't publish its
- * curve, so this is an approximation of the idea, not of their numbers.
+ * ratings an engine advantage converts into a win less reliably, so the same
+ * eval swing costs fewer expected points. We model that by flattening the
+ * (lichess) win-chance curve: the eval is multiplied by this factor before it
+ * goes through the curve. 1 = the plain curve (unknown rating, or 1600+); it
+ * falls linearly to 0.6 at rating 0 (≈0.76 at 650, ≈0.67 at 280).
+ *
+ * chess.com doesn't publish its curve. The slope was checked against its
+ * review of a real 652 vs 278 game (src/utils/tests/reviewChesscom.test.ts):
+ * any White factor from 0.70 to 0.80 (and any Black factor 0.6–1) keeps every
+ * classification count within ±2 of chess.com's, while the earlier, much
+ * flatter curve (0.58 / 0.46) hid a quarter of the inaccuracies and mistakes.
  */
 export function ratingScale(rating: number | null | undefined): number {
     if (!rating || rating <= 0) return 1;
-    return Math.max(0.45, Math.min(1, (rating + 1200) / 3200));
+    return Math.max(0.6, Math.min(1, (rating + 2400) / 4000));
 }
 
 /** A position's evaluation for the expected-points model, from White's side. */
@@ -156,9 +162,69 @@ function expectedLoss(before: Eval, after: Eval, mover: Color, scale: number): n
     return Math.min(lossAt(scale), lossAt(1));
 }
 
+/** Standard piece values, for "does this move lose material?". */
+const PIECE_VALUE = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 0 } as const;
+
+function materialOf(fen: string, color: Color): number | null {
+    const [pos] = positionFromFen(fen);
+    if (!pos) return null;
+    let sum = 0;
+    for (const sq of pos.board[color]) sum += PIECE_VALUE[pos.board.get(sq)!.role];
+    return sum;
+}
+
+/** Mover's material minus the opponent's. */
+function materialBalance(fen: string, mover: Color): number | null {
+    const own = materialOf(fen, mover);
+    const other = materialOf(fen, mover === "white" ? "black" : "white");
+    return own === null || other === null ? null : own - other;
+}
+
+/**
+ * Whether the move into `node` gives something concrete away: the engine's
+ * best reply wins material back from the position before the move (a hanging
+ * piece, a fork, a lost exchange), or the opponent now has a forced mate.
+ * chess.com only calls a move a Blunder when it does one of these; a large
+ * eval drop without them is a Mistake. `null` when there is no engine data for
+ * the position after the move (then the eval drop alone decides).
+ */
+function givesSomethingAway(
+    parent: TreeNode,
+    node: TreeNode,
+    mover: Color,
+    reply: EngineBest | undefined,
+): boolean | null {
+    const value = node.score?.value as Score["value"] | undefined;
+    if (value?.type === "mate" && normalizeScore(value, mover) < 0) return true;
+    if (!reply) return null;
+    const [pos] = positionFromFen(node.fen);
+    const move = parseUci(reply.best);
+    if (!pos || !move || pos.isEnd()) return null;
+    const normalized = normalizeMove(pos, move);
+    if (!pos.isLegal(normalized)) return null;
+    const captured = pos.board.get(normalized.to);
+    pos.play(normalized);
+    const before = materialBalance(parent.fen, mover);
+    let after = materialBalance(makeFen(pos.toSetup()), mover);
+    if (before === null || after === null) return null;
+    // A capture the mover can simply take back is a trade, not lost material
+    // (e.g. Rxh8 Kxh8): credit the capturing piece if it can be recaptured.
+    if (captured && captured.color === mover && "from" in normalized) {
+        const square = normalized.to;
+        const capturer = pos.board.get(square);
+        const canRecapture = [...pos.board[mover]].some((from) =>
+            pos.isLegal({ from, to: square }),
+        );
+        if (capturer && canRecapture) after += PIECE_VALUE[capturer.role];
+    }
+    return after < before;
+}
+
 type MoveContext = {
     /** Expected points the move lost (0 for the engine's top move). */
     loss: number;
+    /** See `givesSomethingAway`. */
+    givesAway: boolean | null;
     /** Expected points the opponent's previous move lost (0 if unknown). */
     prevLoss: number;
     /** Mover's expected points before the opponent's previous move (null if unknown). */
@@ -186,15 +252,19 @@ function classify(ctx: MoveContext): MoveClass {
 
     // The opponent just made a mistake or blunder: a chance to punish it.
     const chance = ctx.prevLoss >= INACCURACY;
-    // Punishing it is Great when the error is what turned the game, i.e. you
-    // weren't already winning before it (chess.com: "critical to the outcome").
+    // Without engine top moves (no MultiPV data) the "only move" test below
+    // isn't possible; punishing an error that turned the game (you weren't
+    // already winning before it) is then the best guess for Great.
     const punished =
         chance && loss <= EXCELLENT && ctx.beforeOpponent !== null && ctx.beforeOpponent < 60;
-    // Handing the gift back (ending up roughly where you were before it) is a
-    // Miss; ending up clearly worse than that is judged as an error of its own.
+    // chess.com: a Miss is a move that is bad because it fails to punish the
+    // opponent's error, not because your own position collapses. So any move
+    // that gives back part of the gift (worse than Excellent) while you end up
+    // roughly where you were before the error is a Miss; ending up clearly
+    // worse than that is judged as an error of its own.
     const missed =
         chance &&
-        loss >= GOOD &&
+        loss > EXCELLENT &&
         ctx.beforeOpponent !== null &&
         ctx.afterExpected >= ctx.beforeOpponent - GOOD;
 
@@ -208,10 +278,16 @@ function classify(ctx: MoveContext): MoveClass {
                 const secondWin = getWinChance(normalizeScore(engine.second.value, ctx.mover));
                 if (ctx.before - secondWin >= 10) return "great";
             }
-            return punished ? "great" : "best";
+            // Punishing an error is Great only when it is also the only good
+            // move (above); with several ways to cash in, finding one is Best.
+            return "best";
         }
         if (missed) return "miss";
-        // Not the engine's choice: at most Excellent, however close.
+        // Another move that keeps the full evaluation of the engine's top line
+        // (the eval after it is no worse than before) is a tie for the top
+        // move: a longer search could just as well have picked it. Anything
+        // that gives up even a little is at most Excellent.
+        if (loss === 0) return "best";
         if (loss <= EXCELLENT) return "excellent";
     } else {
         if (punished) return "great";
@@ -222,7 +298,9 @@ function classify(ctx: MoveContext): MoveClass {
     if (loss <= GOOD) return "good";
     if (loss <= INACCURACY) return "inaccuracy";
     if (loss <= MISTAKE) return "mistake";
-    return "blunder";
+    // chess.com: a Blunder also has to lose material or allow a forced mate;
+    // a big drop that gives nothing concrete away is a Mistake.
+    return ctx.givesAway === false ? "mistake" : "blunder";
 }
 
 /**
@@ -237,9 +315,19 @@ function isEngineTop(parent: TreeNode, node: TreeNode, engine: EngineBest | unde
     return makeUci(normalizeMove(pos, top)) === makeUci(normalizeMove(pos, node.move));
 }
 
-/** Lichess move-accuracy formula from win-chance loss (with its +1 "uncertainty bonus"). */
+/**
+ * How fast a move's accuracy decays with its win-chance loss. Lichess uses
+ * 0.04354 (a 10-point loss still scores 67%); chess.com is much harsher. With
+ * `gameAccuracy` below, any rate from 0.095 to 0.11 puts all four players of
+ * the two games in reviewChesscom.test.ts within 5 of chess.com's accuracy
+ * (worst error 3.0 at 0.1).
+ * With it a 2-point loss scores 82%, an inaccuracy (5) 60%, a mistake (10) 36%.
+ */
+const ACCURACY_DECAY = 0.1;
+
+/** Lichess-shaped move accuracy from win-chance loss (with its +1 "uncertainty bonus"). */
 function moveAccuracy(loss: number): number {
-    return Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669 + 1));
+    return Math.max(0, Math.min(100, 103.1668 * Math.exp(-ACCURACY_DECAY * loss) - 3.1669 + 1));
 }
 
 const moverOf = (node: TreeNode): Color => (node.halfMoves % 2 === 1 ? "white" : "black");
@@ -287,6 +375,7 @@ function assessMove(
     const after = mover === "white" ? nodeWin : 100 - nodeWin;
     const cls = classify({
         loss,
+        givesAway: givesSomethingAway(parent, node, mover, extras.engineBest?.[node.fen]),
         prevLoss,
         beforeOpponent,
         afterExpected: moverExpected(nodeEval, mover, scale),
@@ -299,42 +388,24 @@ function assessMove(
     return { cls, accuracyLoss: top ? 0 : Math.max(0, before - after) };
 }
 
-const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
-
-function stdDev(xs: number[]): number {
-    const m = mean(xs);
-    return Math.sqrt(mean(xs.map((x) => (x - m) ** 2)));
-}
-
 /**
- * Lichess game accuracy: the average of a volatility-weighted mean and the
- * harmonic mean of the move accuracies. The harmonic mean makes a few bad
- * moves count for much more than in a plain average, like chess.com's.
- * `series` is White's win chance at every position (index 0 = start).
+ * Game accuracy: the average of the plain mean and the geometric mean of the
+ * move accuracies. chess.com marks a player down for how often they err, not
+ * just for their worst move: on HenryEighth – ARealPer7on it rates the side
+ * with many mid-sized errors 9 points below the side with fewer but bigger
+ * ones, which the geometric mean reproduces (lichess' harmonic mean, driven by
+ * the one or two worst moves, puts them level). Lichess also weights moves by
+ * how volatile the eval was around them; that is left out because its window
+ * shrinks to 2 positions in short games, so the move at a blunder dominates
+ * (on the 22-ply ARealPer7on – wii_wii it scored White 15 points below
+ * chess.com). Checked on both games in reviewChesscom.test.ts.
  */
-function gameAccuracy(moves: { accuracy: number; ply: number }[], series: number[]): number | null {
-    if (moves.length === 0) return null;
-    const n = series.length - 1;
-    const size = Math.max(2, Math.min(8, Math.floor(n / 10)));
-    const windows: number[][] = [];
-    for (let i = 0; i < size - 2; i++) windows.push(series.slice(0, size));
-    for (let i = 0; i + size <= series.length; i++) windows.push(series.slice(i, i + size));
-    const weightOf = (ply: number) => {
-        const w = windows[ply - 1];
-        return w ? Math.max(0.5, Math.min(12, stdDev(w))) : 0.5;
-    };
-    let wSum = 0;
-    let wTotal = 0;
-    let invSum = 0;
-    for (const m of moves) {
-        const w = weightOf(m.ply);
-        wSum += m.accuracy * w;
-        wTotal += w;
-        invSum += 1 / Math.max(1, m.accuracy);
-    }
-    const weighted = wSum / wTotal;
-    const harmonic = moves.length / invSum;
-    return (weighted + harmonic) / 2;
+function gameAccuracy(accuracies: number[]): number | null {
+    if (accuracies.length === 0) return null;
+    const mean = accuracies.reduce((a, b) => a + b, 0) / accuracies.length;
+    const logMean =
+        accuracies.reduce((a, b) => a + Math.log(Math.max(1, b)), 0) / accuracies.length;
+    return (mean + Math.exp(logMean)) / 2;
 }
 
 export function computeReview(root: TreeNode, extras: ReviewExtras = {}): GameReview {
@@ -351,11 +422,10 @@ export function computeReview(root: TreeNode, extras: ReviewExtras = {}): GameRe
 
     const white: PlayerReview = { accuracy: null, counts: emptyCounts() };
     const black: PlayerReview = { accuracy: null, counts: emptyCounts() };
-    const accs: Record<Color, { accuracy: number; ply: number }[]> = { white: [], black: [] };
+    const accs: Record<Color, number[]> = { white: [], black: [] };
     const points: ReviewPoint[] = [];
 
     let lastKnown = whiteWinOf(root) ?? 50;
-    const series = [lastKnown];
     let scoredMoves = 0;
     let engineChecked = 0;
 
@@ -369,14 +439,13 @@ export function computeReview(root: TreeNode, extras: ReviewExtras = {}): GameRe
         if (assessed) {
             if (extras.engineBest?.[nodes[i - 1].node.fen]) engineChecked++;
             (mover === "white" ? white : black).counts[assessed.cls]++;
-            accs[mover].push({ accuracy: moveAccuracy(assessed.accuracyLoss), ply: i });
+            accs[mover].push(moveAccuracy(assessed.accuracyLoss));
         }
 
         if (win !== null) {
             scoredMoves++;
             lastKnown = win;
         }
-        series.push(lastKnown);
         points.push({
             path,
             whiteWin: win ?? lastKnown,
@@ -387,8 +456,8 @@ export function computeReview(root: TreeNode, extras: ReviewExtras = {}): GameRe
         });
     }
 
-    white.accuracy = gameAccuracy(accs.white, series);
-    black.accuracy = gameAccuracy(accs.black, series);
+    white.accuracy = gameAccuracy(accs.white);
+    black.accuracy = gameAccuracy(accs.black);
 
     return { points, white, black, scoredMoves, engineChecked, totalMoves: nodes.length - 1 };
 }
