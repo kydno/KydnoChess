@@ -19,7 +19,8 @@ export function EnginesSelect({
 
   useEffect(() => {
     if (engines.length === 0) return;
-    if (engine === null) {
+    // None yet, or one that has been removed since.
+    if (engine === null || !engines.some((e) => e.id === engine.id)) {
       setEngine(engines.find((e) => e.id === preferredId) ?? engines[0]);
     } else {
       const updatedEngine = engines.find((e) => e.id === engine.id);

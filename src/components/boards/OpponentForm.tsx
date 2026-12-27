@@ -17,9 +17,10 @@ import GoModeInput from "@/components/common/GoModeInput";
 import TimeInput, { type TimeType } from "@/components/common/TimeInput";
 import EngineSettingsForm from "@/components/panels/analysis/EngineSettingsForm";
 import { enginesAtom } from "@/state/atoms";
-import { engineDefaultsAtom } from "@/state/engineDefaults";
+import { lastOpponentAtom } from "@/state/lastOpponent";
 import type { TimeControlField } from "@/utils/clock";
 import type { EngineSettings, LocalEngine } from "@/utils/engines";
+import { startingOpponent } from "@/utils/lastOpponent";
 import { EnginesSelect } from "./EnginesSelect";
 
 export type OpponentSettings =
@@ -58,12 +59,8 @@ export function OpponentForm({
   setOtherOpponent: React.Dispatch<React.SetStateAction<OpponentSettings>>;
 }) {
   const { t } = useTranslation();
-  const opponentDefault = useAtomValue(engineDefaultsAtom).opponent;
+  const lastOpponent = useAtomValue(lastOpponentAtom);
   const allEngines = useAtomValue(enginesAtom);
-  const defaultEngine =
-    (allEngines ?? []).find(
-      (e): e is LocalEngine => e.type === "local" && e.id === opponentDefault.engineId,
-    ) ?? null;
 
   function updateType(type: "engine" | "human") {
     if (type === "human") {
@@ -76,11 +73,10 @@ export function OpponentForm({
       setOpponent((prev) => ({
         ...prev,
         type: "engine",
-        engine: defaultEngine,
-        engineSettings: defaultEngine?.settings || undefined,
-        go: defaultEngine
-          ? { t: "Nodes", c: opponentDefault.nodes }
-          : ("go" in prev && prev.go) || { t: "Depth", c: 24 },
+        ...startingOpponent(
+          (allEngines ?? []).filter((e): e is LocalEngine => e.type === "local"),
+          lastOpponent,
+        ),
       }));
     }
   }
@@ -121,7 +117,7 @@ export function OpponentForm({
 
       {opponent.type === "engine" && (
         <EnginesSelect
-          preferredId={opponentDefault.engineId}
+          preferredId={lastOpponent?.engineId}
           engine={opponent.engine}
           setEngine={(engine) =>
             setOpponent((prev) => ({

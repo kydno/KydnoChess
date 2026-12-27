@@ -8,10 +8,13 @@ export default function AnnotationHint({
   square,
   annotation,
   orientation,
+  corner = "right",
 }: {
   square: Square;
   annotation: Annotation;
   orientation: Color;
+  /** Which top corner of the square the badge sits on. */
+  corner?: "left" | "right";
 }) {
   const { file, rank } = squareToCoordinates(square, orientation);
   const color = ANNOTATION_INFO[annotation]?.color || "gray";
@@ -26,7 +29,7 @@ export default function AnnotationHint({
         bottom: `${(rank - 1) * 12.5}%`,
       }}
     >
-      <Box pl="90%">
+      <Box pl={corner === "left" ? "10%" : "90%"}>
         {
           <Box
             style={{

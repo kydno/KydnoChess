@@ -9,19 +9,19 @@ import { getDatabases } from "@/utils/db";
  * works even without a linked account.
  */
 export function useMyNames(): Set<string> {
-  const sessions = useAtomValue(sessionsAtom);
-  // Same SWR key as the database list, so this shares its cache.
-  const { data: databases } = useSWR("databases", () => getDatabases());
-  const names = new Set<string>();
-  for (const s of sessions) {
-    for (const n of [s.player, s.lichess?.username, s.chessCom?.username]) {
-      if (n) names.add(n.toLowerCase());
+    const sessions = useAtomValue(sessionsAtom);
+    // Same SWR key as the database list, so this shares its cache.
+    const { data: databases } = useSWR("databases", () => getDatabases());
+    const names = new Set<string>();
+    for (const s of sessions) {
+        for (const n of [s.player, s.lichess?.username, s.chessCom?.username]) {
+            if (n) names.add(n.toLowerCase());
+        }
     }
-  }
-  for (const db of databases ?? []) {
-    if (db.type !== "success") continue;
-    const m = db.title.match(/^(.+?) (?:Chess\.com|Lichess)$/i);
-    if (m) names.add(m[1].trim().toLowerCase());
-  }
-  return names;
+    for (const db of databases ?? []) {
+        if (db.type !== "success") continue;
+        const m = db.title.match(/^(.+?) (?:Chess\.com|Lichess)$/i);
+        if (m) names.add(m[1].trim().toLowerCase());
+    }
+    return names;
 }

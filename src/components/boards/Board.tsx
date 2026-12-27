@@ -30,7 +30,7 @@ import { chessgroundDests, chessgroundMove } from "chessops/compat";
 import { makeFen, parseFen } from "chessops/fen";
 import { makeSan } from "chessops/san";
 import { useAtom, useAtomValue } from "jotai";
-import { memo, useCallback, useContext, useMemo, useState } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useHotkeys } from "react-hotkeys-hook";
 import { useTranslation } from "react-i18next";
 import { match } from "ts-pattern";
@@ -48,7 +48,6 @@ import {
   currentTabAtom,
   deckAtomFamily,
   enableBoardScrollAtom,
-  eraseDrawablesOnClickAtom,
   forcedEnPassantAtom,
   is3dAtom,
   materialDisplayAtom,
@@ -69,6 +68,7 @@ import classes from "@/styles/Chessboard.module.css";
 import { ANNOTATION_INFO, isBasicAnnotation } from "@/utils/annotation";
 import { getMoveDestination, getVariationLine } from "@/utils/chess";
 import { chessopsError, forceEnPassant, positionFromFen } from "@/utils/chessops";
+import { clearDrawn, keepDrawn, markDrawn } from "@/utils/drawings";
 import { getTabFile, getTabGameNumber } from "@/utils/tabs";
 import ShowMaterial from "../common/ShowMaterial";
 import { TreeStateContext } from "../common/TreeStateContext";
@@ -82,6 +82,7 @@ import Clock from "./Clock";
 import EvalBar from "./EvalBar";
 import MoveInput from "./MoveInput";
 import PromotionModal from "./PromotionModal";
+import { useClearDrawingsOnClick } from "./useClearDrawingsOnClick";
 
 const LARGE_BRUSH = 11;
 const MEDIUM_BRUSH = 7.5;
@@ -162,7 +163,6 @@ function Board({
   const goToPrevious = useStore(store, (s) => s.goToPrevious);
   const storeMakeMove = useStore(store, (s) => s.makeMove);
   const setHeaders = useStore(store, (s) => s.setHeaders);
-  const clearShapes = useStore(store, (s) => s.clearShapes);
   const setShapes = useStore(store, (s) => s.setShapes);
   const setFen = useStore(store, (s) => s.setFen);
 
@@ -191,7 +191,6 @@ function Board({
   const showArrows = useAtomValue(showArrowsAtom);
   const showVariationArrows = useAtomValue(showVariationArrowsAtom);
   const showConsecutiveArrows = useAtomValue(showConsecutiveArrowsAtom);
-  const eraseDrawablesOnClick = useAtomValue(eraseDrawablesOnClickAtom);
   const autoPromote = useAtomValue(autoPromoteAtom);
   const forcedEP = useAtomValue(forcedEnPassantAtom);
   const showCoordinates = useAtomValue(showCoordinatesAtom);
@@ -217,6 +216,17 @@ function Board({
   useHotkeys(keyMap.SWAP_ORIENTATION.keys, () => toggleOrientation());
   const currentTab = useAtomValue(currentTabAtom);
   const tabFile = getTabFile(currentTab);
+
+  // A click clears what was drawn by hand, never the arrows and circles that came with a game.
+  // In a PGN file drawings are also how you annotate. There, only clicks on the board clear
+  // them (so you can draw, then save or step on), and leaving the position makes them permanent.
+  const annotatesFile = currentTab?.type === "analysis" && currentTab.gameOrigin.kind === "file";
+  useClearDrawingsOnClick(() => clearDrawn(store), annotatesFile ? boardRef : undefined);
+  useEffect(() => {
+    if (!annotatesFile) return;
+    return () => keepDrawn(store, position);
+  }, [annotatesFile, store, position]);
+
   const [evalOpen, setEvalOpen] = useAtom(currentEvalOpenAtom);
   const activeTabId = useAtomValue(activeTabAtom);
   const preAnalysing = useAtomValue(preAnalysisRunningFamily(activeTabId ?? ""));
@@ -576,9 +586,6 @@ function Board({
               }
               className={`${classes.chessboard} ${is3d ? "is3d" : ""}`}
               ref={boardRef}
-              onClick={() => {
-                eraseDrawablesOnClick && clearShapes();
-              }}
               onWheel={(e) => {
                 if (enableBoardScroll) {
                   if (e.deltaY > 0) {
@@ -694,7 +701,7 @@ function Board({
                     },
                   } as unknown as DrawBrushes,
                   onChange: (shapes) => {
-                    setShapes(shapes);
+                    setShapes(shapes.map(markDrawn));
                   },
                 }}
               />

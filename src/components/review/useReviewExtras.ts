@@ -25,8 +25,7 @@ async function isBookPosition(fen: string): Promise<boolean> {
     return book;
 }
 
-/** How many plies from the start of the game follow known opening theory. */
-export function useBookPlies(): number {
+function useBookLookup() {
     const store = useContext(TreeStateContext)!;
     const root = useStore(store, (s) => s.root);
     // Only the moves matter, not scores or comments, so the key stays stable
@@ -38,7 +37,7 @@ export function useBookPlies(): number {
                 .map((n) => n.fen),
         [root],
     );
-    const { data } = useSWR(
+    return useSWR(
         fens.length ? ["book-plies", fens.join("|")] : null,
         async () => {
             let plies = 0;
@@ -50,7 +49,17 @@ export function useBookPlies(): number {
         },
         { revalidateOnFocus: false },
     );
-    return data ?? 0;
+}
+
+/** How many plies from the start of the game follow known opening theory. */
+export function useBookPlies(): number {
+    return useBookLookup().data ?? 0;
+}
+
+/** False while the opening is still being looked up (`useBookPlies` is 0 until then). */
+export function useBookPliesReady(): boolean {
+    const { data, error } = useBookLookup();
+    return data !== undefined || error !== undefined;
 }
 
 /**

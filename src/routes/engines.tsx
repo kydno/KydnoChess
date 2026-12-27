@@ -1,12 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { z } from "zod";
-import EnginesPage from "@/components/engines/EnginesPage";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
-const searchSchema = z.object({
-  selected: z.number().optional(),
-});
-
+/** Engines used to have a page of their own; now they are part of Files. */
 export const Route = createFileRoute("/engines")({
-  component: EnginesPage,
-  validateSearch: searchSchema,
+  beforeLoad: () => {
+    throw redirect({ to: "/files", search: { filter: "engines" }, replace: true });
+  },
 });

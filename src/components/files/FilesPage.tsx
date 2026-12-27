@@ -15,6 +15,7 @@ import {
 } from "@mantine/core";
 import { useHotkeys, useToggle } from "@mantine/hooks";
 import {
+  IconCpu,
   IconDatabase,
   IconFileDescription,
   IconFilePlus,
@@ -24,16 +25,27 @@ import {
 } from "@tabler/icons-react";
 import { useLoaderData, useNavigate, useSearch } from "@tanstack/react-router";
 import { readDir, remove } from "@tauri-apps/plugin-fs";
-import { useAtomValue } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWR from "swr";
-import { storedDatabasesDirAtom } from "@/state/atoms";
+import { commands, type PuzzleDatabaseInfo } from "@/bindings";
+import {
+  activeTabAtom,
+  selectedPuzzleDbsAtom,
+  storedDatabasesDirAtom,
+  tabsAtom,
+} from "@/state/atoms";
 import { capitalize } from "@/utils/format";
+import { createTab } from "@/utils/tabs";
+import { unwrap } from "@/utils/unwrap";
 import ConfirmModal from "../common/ConfirmModal";
 import OpenFolderButton from "../common/OpenFolderButton";
 import { DatabaseManager } from "../databases/DatabasesPage";
+import { EngineManager } from "../engines/EngineManager";
 import FilesDatabaseCards from "./FilesDatabaseCards";
+import FilesEngineCards from "./FilesEngineCards";
+import FilesPuzzleSetCards from "./FilesPuzzleSetCards";
 import DirectoryTree from "./DirectoryTree";
 import { DragContext } from "./DirectoryTree";
 import FileCard from "./FileCard";
@@ -44,6 +56,8 @@ import {
   processEntriesRecursively,
 } from "./file";
 import { CreateDirectoryModal, CreateModal, EditModal } from "./Modals";
+import PuzzleSetCard from "./PuzzleSetCard";
+import { puzzleSetName, usePuzzleSets } from "./usePuzzleSets";
 
 const FILE_TYPES: FileType[] = ["game", "repertoire", "tournament", "puzzle", "other"];
 type Entry = FileMetadata | Directory;
@@ -90,14 +104,58 @@ function FilesPage() {
   const [selected, setSelected] = useState<Entry | null>(null);
   const [games, setGames] = useState<Map<number, string>>(new Map());
   const [filter, setFilter] = useState<FileType | null>(null);
-  // The "Databases" chip shows the database list instead of the files. It
-  // lives in the URL (/files?filter=databases) so other pages can link to it.
+  // The "Databases" and "Engines" chips show those lists instead of the files. They
+  // live in the URL (/files?filter=databases) so other pages can link to them.
   const filesSearch = useSearch({ from: "/files" });
   const showDatabases = filesSearch.filter === "databases";
+  const showEngines = filesSearch.filter === "engines";
+  const showFiles = !showDatabases && !showEngines;
   const navigate = useNavigate({ from: "/files" });
   const setShowDatabases = (show: boolean, db?: string) =>
     void navigate({ search: show ? { filter: "databases", db } : {}, replace: true });
+  const setShowEngines = (show: boolean, engine?: number) =>
+    void navigate({ search: show ? { filter: "engines", engine } : {}, replace: true });
   const databaseDir = useAtomValue(storedDatabasesDirAtom);
+
+  // Puzzle sets live in their own folder, not among the files, so the selected
+  // one is kept apart from the selected file. Only one of the two is ever set.
+  const { sets: puzzleSets, refresh: refreshPuzzleSets } = usePuzzleSets();
+  const [selectedSetPath, setSelectedSetPath] = useState<string | null>(null);
+  const selectedSet = selected
+    ? null
+    : (puzzleSets?.find((set) => set.path === selectedSetPath) ?? null);
+  const [deleteSetModal, setDeleteSetModal] = useState(false);
+  const setTabs = useSetAtom(tabsAtom);
+  const setActiveTab = useSetAtom(activeTabAtom);
+  const setSelectedPuzzleDbs = useSetAtom(selectedPuzzleDbsAtom);
+
+  function selectPuzzleSet(path: string) {
+    setSelected(null);
+    setSelectedSetPath(path);
+    setDeleteSetModal(false);
+  }
+
+  async function practicePuzzleSet(set: PuzzleDatabaseInfo) {
+    setSelectedPuzzleDbs([set.path]);
+    await createTab({
+      tab: { name: t("Home.PuzzleTraining"), type: "puzzles" },
+      setTabs,
+      setActiveTab,
+    });
+    void navigate({ to: "/" });
+  }
+
+  async function deletePuzzleSet(set: PuzzleDatabaseInfo) {
+    setDeleteSetModal(false);
+    try {
+      unwrap(await commands.deletePuzzleDatabase(set.path));
+    } catch {
+      return; // unwrap has already shown the error
+    }
+    setSelectedPuzzleDbs((paths) => paths.filter((path) => path !== set.path));
+    setSelectedSetPath(null);
+    await refreshPuzzleSets();
+  }
 
   const [deleteModal, toggleDeleteModal] = useToggle();
   const [createModal, toggleCreateModal] = useToggle();
@@ -111,9 +169,12 @@ function FilesPage() {
     [
       "Delete",
       () => {
-        // Never while the database list is shown: the file selection is hidden.
-        if (selected && !deleteModal && !showDatabases) {
+        // Never while another list is shown: the file selection is hidden.
+        if (!showFiles) return;
+        if (selected && !deleteModal) {
           toggleDeleteModal();
+        } else if (selectedSet) {
+          setDeleteSetModal(true);
         }
       },
     ],
@@ -121,6 +182,7 @@ function FilesPage() {
 
   useEffect(() => {
     setGames(new Map());
+    if (selected) setSelectedSetPath(null);
   }, [selected]);
 
   useEffect(() => {
@@ -266,25 +328,36 @@ function FilesPage() {
           variant="outline"
           key={type}
           size="sm"
-          checked={!showDatabases && filter === type}
+          checked={showFiles && filter === type}
           onChange={(checked) => {
-            setFilter(checked || showDatabases ? type : null);
-            if (showDatabases) setShowDatabases(false);
+            setFilter(checked || !showFiles ? type : null);
+            if (!showFiles) void navigate({ search: {}, replace: true });
           }}
         >
           {t(`Files.FileType.${capitalize(type)}`)}
         </Chip>
       ))}
-      <Divider orientation="vertical" mx={4} />
-      <Chip
-        variant="outline"
-        size="sm"
-        checked={showDatabases}
-        onChange={(checked) => setShowDatabases(checked)}
-        icon={<IconDatabase size={12} />}
-      >
-        {t("Databases.Title")}
-      </Chip>
+      <Group gap={4} wrap="nowrap">
+        <Divider orientation="vertical" mx={4} />
+        <Chip
+          variant="outline"
+          size="sm"
+          checked={showDatabases}
+          onChange={(checked) => setShowDatabases(checked)}
+          icon={<IconDatabase size={12} />}
+        >
+          {t("Databases.Title")}
+        </Chip>
+        <Chip
+          variant="outline"
+          size="sm"
+          checked={showEngines}
+          onChange={(checked) => setShowEngines(checked)}
+          icon={<IconCpu size={12} />}
+        >
+          {t("Engines.Title")}
+        </Chip>
+      </Group>
     </Group>
   );
 
@@ -320,6 +393,10 @@ function FilesPage() {
         <Title>{t("Files.Title")}</Title>
         {showDatabases ? (
           <OpenFolderButton base="Database" folder={databaseDir} />
+        ) : showEngines ? (
+          <OpenFolderButton base="Engines" folder="engines" />
+        ) : filter === "puzzle" ? (
+          <OpenFolderButton base="Puzzles" folder="" />
         ) : (
           <OpenFolderButton folder={documentDir} />
         )}
@@ -332,6 +409,14 @@ function FilesPage() {
           searchInput={searchInput}
           filterChips={filterChips}
           initialSelected={filesSearch.db ?? null}
+        />
+      ) : showEngines ? (
+        <EngineManager
+          search={search}
+          searchInput={searchInput}
+          filterChips={filterChips}
+          selected={filesSearch.engine}
+          setSelected={(index) => setShowEngines(true, index ?? undefined)}
         />
       ) : (
         <Group grow flex={1} style={{ overflow: "hidden" }} px="md" pb="md">
@@ -354,12 +439,32 @@ function FilesPage() {
               {filterChips}
               <Divider />
               <ScrollArea flex={1}>
-                {/* Your databases sit above the files (the "Databases" chip opens the full list). */}
+                {/* Databases, puzzle sets and engines sit above the files. */}
                 {!filter && (
                   <FilesDatabaseCards
                     search={search}
                     onSelect={(file) => setShowDatabases(true, file)}
                   />
+                )}
+                {(!filter || filter === "puzzle") && (
+                  <FilesPuzzleSetCards
+                    sets={puzzleSets ?? []}
+                    search={search}
+                    selectedPath={selectedSet?.path ?? null}
+                    onSelect={selectPuzzleSet}
+                    onPractice={(set) => void practicePuzzleSet(set)}
+                  />
+                )}
+                {!filter && (
+                  <FilesEngineCards
+                    search={search}
+                    onSelect={(index) => setShowEngines(true, index)}
+                  />
+                )}
+                {filter === "puzzle" && !search && puzzleSets?.length === 0 && (
+                  <Text size="sm" c="dimmed" p="sm">
+                    No puzzle sets installed yet. Add one from the Puzzles tab.
+                  </Text>
                 )}
                 {error ? (
                   <Center h="100%">
@@ -425,6 +530,23 @@ function FilesPage() {
                   </Center>
                 </Paper>
               )}
+            </>
+          ) : selectedSet ? (
+            <>
+              <ConfirmModal
+                title="Delete puzzle set"
+                description={`Are you sure you want to delete "${puzzleSetName(selectedSet)}"?`}
+                opened={deleteSetModal}
+                onClose={() => setDeleteSetModal(false)}
+                onConfirm={() => void deletePuzzleSet(selectedSet)}
+              />
+              <Paper withBorder style={{ borderWidth: 2 }} pt="md" h="100%">
+                <PuzzleSetCard
+                  set={selectedSet}
+                  onPractice={() => void practicePuzzleSet(selectedSet)}
+                  onDelete={() => setDeleteSetModal(true)}
+                />
+              </Paper>
             </>
           ) : (
             <Paper withBorder style={{ borderWidth: 2 }} p="md" h="100%">

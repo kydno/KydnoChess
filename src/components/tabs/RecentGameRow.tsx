@@ -27,7 +27,11 @@ function statusLabel(g: RecentGame, status: AnalysisStatus) {
 
 export function recentGameIcon(g: RecentGame, size = 20) {
   if (g.source === "database") return <IconDatabase size={size} />;
-  return /engine/i.test(g.headers.event ?? "") ? <IconRobot size={size} /> : <IconUsers size={size} />;
+  return /engine/i.test(g.headers.event ?? "") ? (
+    <IconRobot size={size} />
+  ) : (
+    <IconUsers size={size} />
+  );
 }
 
 /** One row in Home → Recent games and the Suggested panel. */

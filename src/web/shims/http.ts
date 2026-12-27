@@ -1,5 +1,8 @@
 // Route Tauri's CORS-free fetch through the local backend proxy.
-export async function fetch(input: URL | Request | string, init?: RequestInit & Record<string, unknown>) {
+export async function fetch(
+    input: URL | Request | string,
+    init?: RequestInit & Record<string, unknown>,
+) {
     // Read User-Agent from the caller's headers before the browser drops it.
     const userAgent = new Headers(init?.headers).get("user-agent");
     const req = new Request(input, init);

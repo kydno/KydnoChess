@@ -48,7 +48,9 @@ function useDatabaseSuggestions(recent: RecentGame[], myNames: string[]) {
   const seen = new Set(recent.map((g) => g.key));
 
   return useSWR(
-    players.length ? ["suggested-db-games", players.join("|"), recentDbs.join("|"), seen.size] : null,
+    players.length
+      ? ["suggested-db-games", players.join("|"), recentDbs.join("|"), seen.size]
+      : null,
     async () => {
       const dbs = recentDbs.length
         ? recentDbs
@@ -64,7 +66,13 @@ function useDatabaseSuggestions(recent: RecentGame[], myNames: string[]) {
               const res = await query_games(db, {
                 player1: player,
                 sides: "Any",
-                options: { skipCount: true, page: 1, pageSize: 12, sort: "date", direction: "desc" },
+                options: {
+                  skipCount: true,
+                  page: 1,
+                  pageSize: 12,
+                  sort: "date",
+                  direction: "desc",
+                },
               });
               for (const game of res.data) {
                 const key = dbGameKey(db, game.id);
@@ -87,7 +95,15 @@ function useDatabaseSuggestions(recent: RecentGame[], myNames: string[]) {
   );
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+function Section({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   return (
     <Stack gap={4}>
       <Group gap={6} align="baseline">
@@ -126,7 +142,8 @@ export default function SuggestedPanel() {
   ];
 
   // Replace this tab only if it's an untouched empty board.
-  const replaceId = boardEmpty && tab?.gameOrigin.kind === "none" ? (activeTab ?? undefined) : undefined;
+  const replaceId =
+    boardEmpty && tab?.gameOrigin.kind === "none" ? (activeTab ?? undefined) : undefined;
 
   const unfinished = recent
     .filter((g) => ["partial", "unreviewed"].includes(analysisStatus(g)))
@@ -145,7 +162,11 @@ export default function SuggestedPanel() {
         {unfinished.length > 0 && (
           <Section title="Continue analysing" hint="started but not finished">
             {unfinished.map((g) => (
-              <RecentGameRow key={g.key} game={g} onOpen={() => void openRecentGame(jotai, g, replaceId)} />
+              <RecentGameRow
+                key={g.key}
+                game={g}
+                onOpen={() => void openRecentGame(jotai, g, replaceId)}
+              />
             ))}
           </Section>
         )}
@@ -153,7 +174,11 @@ export default function SuggestedPanel() {
         {playedNew.length > 0 && (
           <Section title="Your games in KydnoChess" hint="played here, not analysed yet">
             {playedNew.map((g) => (
-              <RecentGameRow key={g.key} game={g} onOpen={() => void openRecentGame(jotai, g, replaceId)} />
+              <RecentGameRow
+                key={g.key}
+                game={g}
+                onOpen={() => void openRecentGame(jotai, g, replaceId)}
+              />
             ))}
           </Section>
         )}
@@ -161,7 +186,11 @@ export default function SuggestedPanel() {
         {(isLoading || (dbSuggestions?.games.length ?? 0) > 0) && (
           <Section
             title="Not analysed yet"
-            hint={dbSuggestions ? `from your databases · ${dbSuggestions.players.join(", ")}` : undefined}
+            hint={
+              dbSuggestions
+                ? `from your databases · ${dbSuggestions.players.join(", ")}`
+                : undefined
+            }
           >
             {isLoading ? (
               <Group justify="center" py="sm">
@@ -175,7 +204,7 @@ export default function SuggestedPanel() {
                   title={`${game.white} vs ${game.black}`}
                   subtitle={[game.result, formatDate(game.date)].filter(Boolean).join(" · ")}
                   badge={{ label: "Not analysed", color: "gray" }}
-                  onOpen={() => void openDatabaseGame(jotai, db, game, replaceId)}
+                  onOpen={() => void openDatabaseGame(jotai, db, game, { replaceTabId: replaceId })}
                 />
               ))
             )}

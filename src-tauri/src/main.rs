@@ -17,6 +17,8 @@ mod opening;
 mod pgn;
 mod progress;
 mod puzzle;
+mod puzzle_generate;
+mod puzzle_rating;
 mod sound;
 mod web;
 
@@ -58,6 +60,9 @@ use crate::pgn::{count_pgn_games, delete_game, read_games, write_game};
 use crate::puzzle::{
     delete_puzzle_database, get_puzzle, get_puzzle_db_info, get_puzzle_themes,
     get_themes_for_puzzle,
+};
+use crate::puzzle_generate::{
+    estimate_puzzle_generation, find_puzzle_game, generate_puzzles, get_puzzle_generation,
 };
 use crate::sound::get_sound_server_port;
 use crate::{
@@ -180,6 +185,10 @@ fn main() {
             get_puzzle_themes,
             get_themes_for_puzzle,
             delete_puzzle_database,
+            estimate_puzzle_generation,
+            generate_puzzles,
+            find_puzzle_game,
+            get_puzzle_generation,
             start_game,
             get_game_state,
             make_game_move,
@@ -219,8 +228,10 @@ fn main() {
         },
     ];
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+    let mut builder = tauri::Builder::default();
+    // A backend on another port is a second instance on purpose.
+    if std::env::var_os("EN_CROISSANT_WEB_PORT").is_none() {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(file) = file_from_args(&args, &cwd) {
                 if let Err(err) = app.emit_to("main", "open-cli-file", file) {
                     log::error!("Failed to forward command-line file: {err}");
@@ -231,7 +242,9 @@ fn main() {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
-        }))
+        }));
+    }
+    builder
         .plugin(tauri_plugin_deep_link::init())
         // Don't restore visibility: the window stays hidden until the frontend
         // has rendered (see close_splashscreen), avoiding a white flash.

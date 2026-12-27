@@ -48,4 +48,6 @@ to run it.
 
 ## Working rules
 
+- Update [README.md](./README.md) in every pull request that gets merged, so it matches
+  what the app does by then (and [WEB.md](./WEB.md) when the server or its security changes).
 - Ask the user before removing large existing UI; additive changes are fine.

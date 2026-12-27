@@ -73,10 +73,11 @@ import PiecesSelect from "./PiecesSelect";
 import RepertoireMinGamesSetting from "./RepertoireMinGamesSetting";
 import classes from "./SettingsPage.module.css";
 import SettingsSwitch from "./SettingsSwitch";
-import { autoAnalyseGamesAtom } from "@/state/preAnalysis";
+import { autoAnalyseGamesAtom, playedLikeScaleAtom, reviewLossesAtom } from "@/state/preAnalysis";
 import SoundSelect from "./SoundSelect";
 import EngineDefaultControl from "./EngineDefaultControl";
-import { LlmEffortControl, LlmKeyControl, LlmModelControl } from "./LlmSettingsControl";
+import PlayedLikeScaleControl from "./PlayedLikeScaleControl";
+import { LlmKeyControl, LlmModelControl } from "./LlmSettingsControl";
 import { detectProvider, llmSettingsAtom } from "@/state/llm";
 import ThemeButton from "./ThemeButton";
 import VolumeSlider from "./VolumeSlider";
@@ -182,7 +183,6 @@ export default function Page() {
 
   const llm = useAtomValue(llmSettingsAtom);
   const llmHasKey = detectProvider(llm.apiKey) !== null;
-  const llmHasModel = !!llm.model;
 
   const settings: SettingItem[] = useMemo(
     () => [
@@ -682,14 +682,6 @@ export default function Page() {
         render: () => <EngineDefaultControl role="hint" />,
       },
       {
-        id: "default-opponent-engine",
-        category: "engineDefaults",
-        title: "Default opponent engine",
-        description: "Pre-selected when you choose an engine opponent in Play Chess.",
-        keywords: ["engine", "opponent", "play", "bot", "nodes", "default"],
-        render: () => <EngineDefaultControl role="opponent" />,
-      },
-      {
         id: "default-analysis-engine",
         category: "engineDefaults",
         title: "Default analysis engine",
@@ -706,6 +698,24 @@ export default function Page() {
           "Analyse every move of a finished game in the background as soon as you open it. When off, click Analyze game in the Game Review.",
         keywords: ["analysis", "analyse", "analyze", "automatic", "review", "background", "game"],
         render: () => <SettingsSwitch atom={autoAnalyseGamesAtom} />,
+      },
+      {
+        id: "review-losses",
+        category: "engineDefaults",
+        title: "Analyse games you lose",
+        description:
+          "When you lose a game against an engine after playing 5 or more moves, its Game Review opens and the analysis starts by itself.",
+        keywords: ["analysis", "analyse", "analyze", "automatic", "review", "lose", "loss", "game"],
+        render: () => <SettingsSwitch atom={reviewLossesAtom} />,
+      },
+      {
+        id: "played-like-scale",
+        category: "engineDefaults",
+        title: "Played like: rating scale",
+        description:
+          "Whose ratings the Game Review's Played like estimate is in. The same play usually has a higher number on Lichess.",
+        keywords: ["played like", "elo", "rating", "scale", "chess.com", "lichess", "review"],
+        render: () => <PlayedLikeScaleControl />,
       },
       {
         id: "default-eval-bar-engine",
@@ -730,26 +740,17 @@ export default function Page() {
         id: "llm-model",
         category: "engineDefaults",
         title: "AI explanations: model",
-        description: "Models available to your key, newest first.",
-        keywords: ["llm", "ai", "model", "gpt", "claude", "explain"],
+        description:
+          "The model and how hard it thinks before answering. Higher effort is slower and costs more. The Elo is how well it plays chess by itself.",
+        keywords: ["llm", "ai", "model", "gpt", "claude", "explain", "effort", "thinking", "elo"],
         render: () => <LlmModelControl />,
         visible: llmHasKey,
-      },
-      {
-        id: "llm-effort",
-        category: "engineDefaults",
-        title: "AI explanations: effort",
-        description: "How hard the model thinks before answering. Higher is slower and costs more.",
-        keywords: ["llm", "ai", "effort", "reasoning", "thinking"],
-        render: () => <LlmEffortControl />,
-        visible: llmHasKey && llmHasModel,
       },
     ],
     [
       t,
       i18n,
       llmHasKey,
-      llmHasModel,
       moveNotationType,
       moveMethod,
       pieceAnimation,
@@ -1085,8 +1086,8 @@ export default function Page() {
                     Engine Defaults
                   </Text>
                   <Text size="xs" c="dimmed" mt={3} mb="lg">
-                    Which engine to use for hints, opponents, analysis and the eval bar, and how many nodes each
-                    searches
+                    Which engine to use for hints, opponents, analysis and the eval bar, and how
+                    many nodes each searches
                   </Text>
                   {renderCategorySettings("engineDefaults")}
                 </Tabs.Panel>

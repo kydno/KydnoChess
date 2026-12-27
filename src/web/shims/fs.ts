@@ -33,7 +33,9 @@ export async function exists(path: string | URL, opts?: BaseOpts): Promise<boole
 }
 
 export async function mkdir(path: string | URL, opts?: BaseOpts & { recursive?: boolean }) {
-    await ordered(() => post("/fs/mkdir", { path: full(path, opts), recursive: opts?.recursive ?? false }));
+    await ordered(() =>
+        post("/fs/mkdir", { path: full(path, opts), recursive: opts?.recursive ?? false }),
+    );
 }
 
 export async function readDir(path: string | URL, opts?: BaseOpts): Promise<DirEntry[]> {
@@ -55,11 +57,13 @@ export async function writeTextFile(
     contents: string,
     opts?: BaseOpts & { append?: boolean },
 ) {
-    await ordered(() => post("/fs/writeTextFile", {
-        path: full(path, opts),
-        contents,
-        append: opts?.append ?? false,
-    }));
+    await ordered(() =>
+        post("/fs/writeTextFile", {
+            path: full(path, opts),
+            contents,
+            append: opts?.append ?? false,
+        }),
+    );
 }
 
 export async function writeFile(
@@ -78,10 +82,12 @@ export async function rename(
     newPath: string | URL,
     opts?: { oldPathBaseDir?: BaseDirectory; newPathBaseDir?: BaseDirectory },
 ) {
-    await ordered(() => post("/fs/rename", {
-        from: full(oldPath, { baseDir: opts?.oldPathBaseDir }),
-        to: full(newPath, { baseDir: opts?.newPathBaseDir }),
-    }));
+    await ordered(() =>
+        post("/fs/rename", {
+            from: full(oldPath, { baseDir: opts?.oldPathBaseDir }),
+            to: full(newPath, { baseDir: opts?.newPathBaseDir }),
+        }),
+    );
 }
 
 export async function copyFile(
@@ -89,14 +95,18 @@ export async function copyFile(
     toPath: string | URL,
     opts?: { fromPathBaseDir?: BaseDirectory; toPathBaseDir?: BaseDirectory },
 ) {
-    await ordered(() => post("/fs/copyFile", {
-        from: full(fromPath, { baseDir: opts?.fromPathBaseDir }),
-        to: full(toPath, { baseDir: opts?.toPathBaseDir }),
-    }));
+    await ordered(() =>
+        post("/fs/copyFile", {
+            from: full(fromPath, { baseDir: opts?.fromPathBaseDir }),
+            to: full(toPath, { baseDir: opts?.toPathBaseDir }),
+        }),
+    );
 }
 
 export async function remove(path: string | URL, opts?: BaseOpts & { recursive?: boolean }) {
-    await ordered(() => post("/fs/remove", { path: full(path, opts), recursive: opts?.recursive ?? false }));
+    await ordered(() =>
+        post("/fs/remove", { path: full(path, opts), recursive: opts?.recursive ?? false }),
+    );
 }
 
 export async function stat(path: string | URL, opts?: BaseOpts) {

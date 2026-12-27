@@ -6,7 +6,6 @@ import {
   Divider,
   FileInput,
   Group,
-  Input,
   JsonInput,
   Modal,
   NumberInput,
@@ -19,7 +18,6 @@ import {
   Text,
   TextInput,
   ThemeIcon,
-  Title,
   Tooltip,
 } from "@mantine/core";
 import { useToggle } from "@mantine/hooks";
@@ -30,18 +28,15 @@ import {
   IconFolder,
   IconPhotoPlus,
   IconPlus,
-  IconSearch,
 } from "@tabler/icons-react";
-import { useNavigate } from "@tanstack/react-router";
 import { platform } from "@tauri-apps/plugin-os";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useAtom } from "jotai";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useSWRImmutable from "swr/immutable";
 import { match, P } from "ts-pattern";
 import { commands } from "@/bindings";
-import { Route } from "@/routes/engines";
 import { enginesAtom } from "@/state/atoms";
 import {
   type Engine,
@@ -55,67 +50,96 @@ import ConfirmModal from "../common/ConfirmModal";
 import GenericCard from "../common/GenericCard";
 import GoModeInput from "../common/GoModeInput";
 import LocalImage from "../common/LocalImage";
-import OpenFolderButton from "../common/OpenFolderButton";
 import LinesSlider from "../panels/analysis/LinesSlider";
 import AddEngine from "./AddEngine";
 
-export default function EnginesPage() {
+/** Which engines a search finds, with their place in the full list. */
+export function searchEngines(engines: Engine[], search: string) {
+  const query = search.trim().toLowerCase();
+  const indexed = engines.map((item, index) => ({ item, index }));
+  if (!query) return indexed;
+  return indexed.filter(({ item }) => {
+    const values =
+      item.type === "local"
+        ? [item.path, item.version ?? "", engineElo(item)?.toString() ?? ""]
+        : [];
+    return [item.name, item.id, item.type, ...values].some((value) =>
+      value.toLowerCase().includes(query),
+    );
+  });
+}
+
+export function EngineCard({
+  engine,
+  index,
+  isSelected,
+  onSelect,
+}: {
+  engine: Engine;
+  index: number;
+  isSelected: boolean;
+  onSelect: (index: number) => void;
+}) {
+  const { t } = useTranslation();
+  const stats =
+    engine.type === "local"
+      ? [
+          {
+            label: "ELO",
+            // Known Lc0 networks get their Elo from the table (display only).
+            value: engineElo(engine)?.toString() ?? "??",
+          },
+        ]
+      : [{ label: "Type", value: "Cloud" }];
+  if (engine.type === "local" && engine.version) {
+    stats.push({ label: t("Common.Version"), value: engine.version });
+  }
+  return (
+    <GenericCard
+      id={index}
+      isSelected={isSelected}
+      setSelected={onSelect}
+      error={undefined}
+      Header={<EngineName engine={engine} />}
+      stats={stats}
+    />
+  );
+}
+
+/** The Files page with its "Engines" chip on: your engines and their settings. */
+export function EngineManager({
+  search,
+  searchInput,
+  filterChips,
+  selected,
+  setSelected,
+}: {
+  search: string;
+  searchInput: ReactNode;
+  filterChips: ReactNode;
+  /** Place in the list of engines. */
+  selected: number | undefined;
+  setSelected: (index: number | null) => void;
+}) {
   const { t } = useTranslation();
 
   const [engines, setEngines] = useAtom(enginesAtom);
-  const enginesList = useMemo(() => engines ?? [], [engines]);
+  const enginesList = engines ?? [];
   const [opened, setOpened] = useState(false);
-  const [search, setSearch] = useState("");
-  const { selected } = Route.useSearch();
-  const navigate = useNavigate();
-  const setSelected = (v: number | null) => {
-    navigate({ to: "/engines", search: { selected: v ?? undefined } });
-  };
 
   const selectedEngine = selected !== undefined ? enginesList[selected] : null;
-  const filteredEngines = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase();
-    const indexedEngines = enginesList.map((item, index) => ({ item, index }));
-
-    if (!normalizedSearch) {
-      return indexedEngines;
-    }
-
-    return indexedEngines.filter(({ item }) => {
-      const values = [
-        item.name,
-        item.id,
-        item.type,
-        item.type === "local" ? item.path : "",
-        item.type === "local" ? (item.version ?? "") : "",
-        item.type === "local" ? (engineElo(item)?.toString() ?? "") : "",
-      ];
-
-      return values.some((value) => value.toLowerCase().includes(normalizedSearch));
-    });
-  }, [enginesList, search]);
+  const filteredEngines = searchEngines(enginesList, search);
   const hasSearch = search.trim().length > 0;
   const hasEngines = enginesList.length > 0;
 
   return (
-    <Stack h="100%">
+    <>
       <AddEngine opened={opened} setOpened={setOpened} />
-      <Group align="baseline" py="sm" pl="lg">
-        <Title>{t("Engines.Title")}</Title>
-        <OpenFolderButton base="Engines" folder="engines" />
-      </Group>
       <Group grow flex={1} style={{ overflow: "hidden" }} align="start" px="md" pb="md">
         <Paper withBorder style={{ borderWidth: 2 }} h="100%">
           <Stack gap={0} h="100%" style={{ overflow: "hidden" }}>
             <Group p="xs" gap="xs">
-              <Input
-                size="sm"
-                style={{ flexGrow: 1 }}
-                leftSection={<IconSearch size="1rem" />}
-                placeholder={t("Common.Search")}
-                value={search}
-                onChange={(e) => setSearch(e.currentTarget.value)}
-              />
+              {searchInput}
               <Tooltip label={t("Common.AddNew")}>
                 <ActionIcon variant="default" size="lg" onClick={() => setOpened(true)}>
                   <IconPlus size="1rem" />
@@ -123,37 +147,19 @@ export default function EnginesPage() {
               </Tooltip>
             </Group>
             <Divider />
+            {filterChips}
+            <Divider />
             <ScrollArea flex={1}>
               <SimpleGrid cols={{ base: 1, md: 2 }} spacing={{ base: "md", md: "sm" }} p="xs">
-                {filteredEngines.map(({ item, index }) => {
-                  const stats =
-                    item.type === "local"
-                      ? [
-                          {
-                            label: "ELO",
-                            // Known Lc0 networks get their Elo from the table (display only).
-                            value: engineElo(item)?.toString() ?? "??",
-                          },
-                        ]
-                      : [{ label: "Type", value: "Cloud" }];
-                  if (item.type === "local" && item.version) {
-                    stats.push({
-                      label: t("Common.Version"),
-                      value: item.version,
-                    });
-                  }
-                  return (
-                    <GenericCard
-                      id={index}
-                      key={item.id}
-                      isSelected={selected === index}
-                      setSelected={setSelected}
-                      error={undefined}
-                      Header={<EngineName engine={item} />}
-                      stats={stats}
-                    />
-                  );
-                })}
+                {filteredEngines.map(({ item, index }) => (
+                  <EngineCard
+                    key={item.id}
+                    engine={item}
+                    index={index}
+                    isSelected={selected === index}
+                    onSelect={setSelected}
+                  />
+                ))}
               </SimpleGrid>
             </ScrollArea>
             {filteredEngines.length === 0 && (
@@ -259,7 +265,7 @@ export default function EnginesPage() {
           </Paper>
         )}
       </Group>
-    </Stack>
+    </>
   );
 }
 

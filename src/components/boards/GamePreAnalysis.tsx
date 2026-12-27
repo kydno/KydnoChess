@@ -145,8 +145,10 @@ export default function GamePreAnalysis() {
         const { root, position } = store.getState();
         const line = mainline(root);
         const here = isOnMainline(position) ? Math.min(position.length, line.length - 1) : 0;
-        // The rest of the game first, then anything before the current move.
-        const order = [...line.slice(here + 1), ...line.slice(0, here + 1).reverse()];
+        // The move on the board first (rating it takes the position before it too),
+        // then the rest of the game, then anything earlier.
+        const before = line.slice(0, here + 1).reverse();
+        const order = [...before.slice(0, 2), ...line.slice(here + 1), ...before.slice(2)];
         // A position needs work until it has both an eval and the engine's top
         // move (older analyses saved only evals; the top move decides Best).
         const known = jotai.get(engineBestFamily(activeTab));

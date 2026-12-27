@@ -40,7 +40,6 @@ const MARKS = [1, 100, 10_000, 1_000_000, 100_000_000].map((n) => ({
 
 const ROLE_LABEL: Record<EngineRole, string> = {
   hint: "hints",
-  opponent: "an opponent",
   analysis: "analysis",
   evalBar: "the eval bar",
 };
@@ -91,7 +90,11 @@ export default function EngineDefaultControl({ role }: { role: EngineRole }) {
       />
       {missingHint && (
         <div className={classes.hint}>
-          {missingHint} Install one from <Link to="/engines">Engines</Link>.
+          {missingHint} Install one from{" "}
+          <Link to="/files" search={{ filter: "engines" }}>
+            Engines
+          </Link>
+          .
         </div>
       )}
       <Group gap="sm" wrap="nowrap" align="flex-start" pb="md">

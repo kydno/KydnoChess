@@ -1,7 +1,7 @@
 import { parseUci } from "chessops";
 import { INITIAL_FEN, makeFen } from "chessops/fen";
 import equal from "fast-deep-equal";
-import { useAtom, useAtomValue } from "jotai";
+import { useAtom, useAtomValue, useStore as useJotaiStore } from "jotai";
 import { startTransition, useContext, useEffect, useMemo } from "react";
 import { match } from "ts-pattern";
 import { useStore } from "zustand";
@@ -17,6 +17,7 @@ import {
   tabEngineSettingsFamily,
 } from "@/state/atoms";
 import { engineDefaultsAtom } from "@/state/engineDefaults";
+import { preAnalysisRunningFamily } from "@/state/preAnalysis";
 import { getVariationLine } from "@/utils/chess";
 import { getNodeAtPath } from "@/utils/treeReducer";
 import { getBestMoves as chessdbGetBestMoves } from "@/utils/chessdb/api";
@@ -125,6 +126,7 @@ function EngineListener({
 }) {
   const store = useContext(TreeStateContext)!;
   const setScore = useStore(store, (s) => s.setScore);
+  const jotai = useJotaiStore();
   const reviewNodes = useAtomValue(engineDefaultsAtom).analysis.nodes;
   const activeTab = useAtomValue(activeTabAtom);
 
@@ -173,6 +175,10 @@ function EngineListener({
             // shallow, so it only replaces an existing score (e.g. from the
             // background pre-analysis) once it has searched at least as much.
             const { root, position } = store.getState();
+            // While the game is being analysed, its moves only take that analysis:
+            // a quick live score would show up in the review as if it were final.
+            const analysing = jotai.get(preAnalysisRunningFamily(activeTab ?? ""));
+            if (analysing && position.every((i) => i === 0)) return;
             const hasScore = !!getNodeAtPath(root, position).score;
             if (!hasScore || ev[0].nodes >= reviewNodes) setScore(ev[0].score);
           }
@@ -184,6 +190,7 @@ function EngineListener({
     };
   }, [
     activeTab,
+    jotai,
     setScore,
     settings.enabled,
     isGameOver,

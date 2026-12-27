@@ -39,7 +39,12 @@ export async function save(options: SaveDialogOptions = {}): Promise<string | nu
         return await post<string | null>("/dialog/save", options);
     } catch (e) {
         console.warn("[kydnochess] native save dialog failed, falling back to prompt", e);
-        return window.prompt(`${options.title ?? "Save as"} — enter an absolute path`, options.defaultPath ?? "") || null;
+        return (
+            window.prompt(
+                `${options.title ?? "Save as"} — enter an absolute path`,
+                options.defaultPath ?? "",
+            ) || null
+        );
     }
 }
 

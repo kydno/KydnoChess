@@ -1,7 +1,15 @@
 import { atomWithStorage } from "jotai/utils";
 
 export type LlmProvider = "openai" | "anthropic" | "openrouter";
-export type LlmEffort = "default" | "low" | "medium" | "high";
+export type LlmEffort =
+    | "default"
+    | "none"
+    | "minimal"
+    | "low"
+    | "medium"
+    | "high"
+    | "xhigh"
+    | "max";
 
 export type LlmSettings = {
     /** Stored only in this browser's local storage; sent only to the chosen provider. */

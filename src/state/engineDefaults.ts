@@ -1,6 +1,6 @@
 import { atomWithStorage, createJSONStorage } from "jotai/utils";
 
-export type EngineRole = "hint" | "opponent" | "analysis" | "evalBar";
+export type EngineRole = "hint" | "analysis" | "evalBar";
 
 export type EngineDefault = {
     /** id of a local engine from engines.json, or null for "no default" */
@@ -24,20 +24,24 @@ export const STOCKFISH_ENGINE_ID = "stockfish";
 // Stockfish 19 searches ~1.6M nodes/s per thread on an Apple M5 (timed with
 // `go nodes`), so
 // - analysis / game review: 1.5M nodes, about 0.9 s and depth ~25 per move;
-// - opponent: 1M nodes, about 0.6 s a move and still far stronger than any human
-//   (lower it, or pick Maia/Patricia, for a gentler game);
 // - hints: 300k nodes, ~0.2 s; the in-game eval bar: 200k nodes, ~0.12 s, so it
 //   keeps up move by move.
 // The Lc0 engines (BT4, Little Demon 2, Maia) stay selectable; their suggested
 // budgets live in src/utils/lc0Networks.ts. Saved settings always win over these.
 export const DEFAULT_ENGINE_DEFAULTS: EngineDefaults = {
     hint: { engineId: STOCKFISH_ENGINE_ID, nodes: 300_000 },
-    opponent: { engineId: STOCKFISH_ENGINE_ID, nodes: 1_000_000 },
     analysis: { engineId: STOCKFISH_ENGINE_ID, nodes: 1_500_000 },
     evalBar: { engineId: STOCKFISH_ENGINE_ID, nodes: 200_000 },
 };
 
-const ROLES: EngineRole[] = ["hint", "opponent", "analysis", "evalBar"];
+/**
+ * The engine you play against has no default of its own: Play Chess starts with
+ * your last opponent (src/utils/lastOpponent.ts). This is the budget for a first
+ * one: about 0.6 s a move, and still far stronger than any human.
+ */
+export const DEFAULT_OPPONENT_NODES = 1_000_000;
+
+const ROLES: EngineRole[] = ["hint", "analysis", "evalBar"];
 
 // ---- Migrations (localStorage, run once at module load, before the atom reads) ----
 
@@ -48,7 +52,7 @@ const VERSION_KEY = "engine-defaults-version";
  *    (pointing at Lc0 engines) are switched to Stockfish once.
  * 3: The Play Chess setup remembers its last players ("game-player1-settings",
  *    "game-player2-settings"); a saved engine player that isn't Stockfish is
- *    reset once so the picker pre-selects the opponent default (Stockfish).
+ *    reset once so the picker pre-selects Stockfish.
  * After a step has run, the user's choices win.
  */
 const CURRENT_VERSION = 3;
@@ -94,7 +98,6 @@ export function migrateToStockfishDefaults(
 ): EngineDefaults {
     return {
         hint: { ...DEFAULT_ENGINE_DEFAULTS.hint },
-        opponent: { ...DEFAULT_ENGINE_DEFAULTS.opponent },
         analysis: { ...DEFAULT_ENGINE_DEFAULTS.analysis },
         evalBar: { ...DEFAULT_ENGINE_DEFAULTS.evalBar },
     };
@@ -103,7 +106,7 @@ export function migrateToStockfishDefaults(
 /**
  * Pure: the v2 → v3 step for one saved Play Chess player (JSON). Returns the new
  * JSON, or null to leave it as is. The engine is cleared so the engine picker
- * selects the opponent default once engines.json has loaded.
+ * selects one once engines.json has loaded.
  */
 export function migratePlayerToStockfish(raw: string | null): string | null {
     if (!raw) return null;
@@ -114,7 +117,7 @@ export function migratePlayerToStockfish(raw: string | null): string | null {
         return JSON.stringify({
             ...rest,
             engine: null,
-            go: { t: "Nodes", c: DEFAULT_ENGINE_DEFAULTS.opponent.nodes },
+            go: { t: "Nodes", c: DEFAULT_OPPONENT_NODES },
         });
     } catch {
         return null;
@@ -156,7 +159,6 @@ function withDefaults(stored: Partial<EngineDefaults> | null | undefined): Engin
     const analysis = { ...DEFAULT_ENGINE_DEFAULTS.analysis, ...v?.analysis };
     return {
         hint: { ...DEFAULT_ENGINE_DEFAULTS.hint, ...v?.hint },
-        opponent: { ...DEFAULT_ENGINE_DEFAULTS.opponent, ...v?.opponent },
         analysis,
         evalBar: v?.evalBar
             ? { ...DEFAULT_ENGINE_DEFAULTS.evalBar, ...v.evalBar }

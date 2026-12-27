@@ -763,9 +763,7 @@ export function DatabaseCard({
           </Group>
           <Rating
             readOnly={item.type !== "success"}
-            value={
-              item.type === "success" && referenceDatabase === item.file ? 1 : 0
-            }
+            value={item.type === "success" && referenceDatabase === item.file ? 1 : 0}
             count={1}
             onChange={() => {
               onToggleReference(item);
@@ -780,8 +778,7 @@ export function DatabaseCard({
         },
         {
           label: t("Databases.Card.Storage"),
-          value:
-            item.type !== "error" ? formatBytes(item.storage_size ?? 0) : "???",
+          value: item.type !== "error" ? formatBytes(item.storage_size ?? 0) : "???",
         },
       ]}
     />

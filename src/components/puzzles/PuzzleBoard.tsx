@@ -1,15 +1,25 @@
 import { Box } from "@mantine/core";
 import { useElementSize, useForceUpdate } from "@mantine/hooks";
-import { type Move, makeUci, type NormalMove, parseSquare } from "chessops";
+import {
+  isNormal,
+  kingCastlesTo,
+  type Move,
+  makeSquare,
+  makeUci,
+  type NormalMove,
+  parseSquare,
+  parseUci,
+  type Square,
+} from "chessops";
+import { castlingSide } from "chessops/chess";
 import { chessgroundDests, chessgroundMove } from "chessops/compat";
-import { parseFen } from "chessops/fen";
+import { makeFen, parseFen } from "chessops/fen";
 import equal from "fast-deep-equal";
-import { useAtom, useAtomValue } from "jotai";
-import { useContext, useState } from "react";
+import { useAtomValue } from "jotai";
+import { useContext, useEffect, useState } from "react";
 import { useStore } from "zustand";
 import { Chessground } from "@/chessground/Chessground";
 import {
-  eraseDrawablesOnClickAtom,
   jumpToNextPuzzleAtom,
   moveHighlightAtom,
   showCoordinatesAtom,
@@ -18,22 +28,45 @@ import {
 import classes from "@/styles/Chessboard.module.css";
 import { positionFromFen } from "@/utils/chessops";
 import type { Completion, Puzzle } from "@/utils/puzzles";
-import { getNodeAtPath, treeIteratorMainLine } from "@/utils/treeReducer";
+import { countPlayedMoves, type PuzzleFailure } from "@/utils/puzzleDifficulty";
+import { getNodeAtPath } from "@/utils/treeReducer";
+import AnnotationHint from "../boards/AnnotationHint";
 import PromotionModal from "../boards/PromotionModal";
+import { useClearDrawingsOnClick } from "../boards/useClearDrawingsOnClick";
 import { TreeStateContext } from "../common/TreeStateContext";
+import { type Hint, hintShapes } from "./hint";
+
+/** How long a wrong move stays on the board before the piece slides back. */
+const WRONG_MOVE_MS = 800;
+/** How long the solving move stays on the board before jumping to the next puzzle. */
+const SOLVED_MS = 500;
+
+interface WrongMove {
+  /** Position the move was played from. */
+  fromFen: string;
+  /** Position to show while the move is on the board. */
+  fen: string;
+  from: Square;
+  to: Square;
+  /** Square of the piece that should have moved, if another piece was moved. */
+  hint: Square | null;
+}
 
 function PuzzleBoard({
   puzzles,
   currentPuzzle,
   changeCompletion,
   generatePuzzle,
-  db,
+  hint,
+  setHint,
 }: {
   puzzles: Puzzle[];
   currentPuzzle: number;
-  changeCompletion: (completion: Completion) => Promise<void>;
-  generatePuzzle: (db: string) => Promise<void>;
-  db: string | null;
+  changeCompletion: (completion: Completion, failure?: PuzzleFailure) => Promise<void>;
+  /** Moves on to the next puzzle; false if there is none. */
+  generatePuzzle: () => Promise<boolean>;
+  hint: Hint | null;
+  setHint: (hint: Hint) => void;
 }) {
   const store = useContext(TreeStateContext)!;
   const root = useStore(store, (s) => s.root);
@@ -43,11 +76,11 @@ function PuzzleBoard({
   const boardShapes = useStore(store, (s) => s.currentNode().shapes);
   const setShapes = useStore(store, (s) => s.setShapes);
   const clearShapes = useStore(store, (s) => s.clearShapes);
-  const eraseDrawablesOnClick = useAtomValue(eraseDrawablesOnClickAtom);
+  useClearDrawingsOnClick(clearShapes);
   const makeMove = useStore(store, (s) => s.makeMove);
   const makeMoves = useStore(store, (s) => s.makeMoves);
   const reset = useForceUpdate();
-  const [jumpToNextPuzzleImmediately] = useAtom(jumpToNextPuzzleAtom);
+  const jumpToNextPuzzleImmediately = useAtomValue(jumpToNextPuzzleAtom);
 
   const currentNode = getNodeAtPath(root, position);
 
@@ -55,28 +88,32 @@ function PuzzleBoard({
   if (puzzles.length > 0) {
     puzzle = puzzles[currentPuzzle];
   }
-  const [ended, setEnded] = useState(false);
 
   const [pos] = positionFromFen(currentNode.fen);
 
-  const treeIter = treeIteratorMainLine(root);
-  treeIter.next();
-  let currentMove = 0;
-  if (puzzle) {
-    for (const { node } of treeIter) {
-      if (node.move && makeUci(node.move) === puzzle.moves[currentMove]) {
-        currentMove++;
-      } else {
-        break;
-      }
-    }
-  }
+  const currentMove = puzzle ? countPlayedMoves(root, puzzle.moves) : 0;
   const orientation = puzzle?.fen
     ? parseFen(puzzle.fen).unwrap().turn === "white"
       ? "black"
       : "white"
     : "white";
   const [pendingMove, setPendingMove] = useState<NormalMove | null>(null);
+
+  const [lastWrongMove, setLastWrongMove] = useState<WrongMove | null>(null);
+  // Navigating away (arrows, View Solution) drops the wrong move right away.
+  const wrongMove = lastWrongMove?.fromFen === currentNode.fen ? lastWrongMove : null;
+
+  useEffect(() => {
+    if (!lastWrongMove) return;
+    const timeout = setTimeout(() => {
+      setLastWrongMove(null);
+      const node = store.getState().currentNode();
+      if (lastWrongMove.hint === null || node.fen !== lastWrongMove.fromFen) return;
+      // Same circle as the first "Get a Hint" click, so the next click shows the arrow.
+      setHint({ fen: node.fen, from: makeSquare(lastWrongMove.hint) });
+    }, WRONG_MOVE_MS);
+    return () => clearTimeout(timeout);
+  }, [lastWrongMove, store, setHint]);
 
   const dests = pos ? chessgroundDests(pos) : new Map();
   const turn = pos?.turn || "white";
@@ -90,35 +127,49 @@ function PuzzleBoard({
     const uci = makeUci(move);
     newPos.play(move);
 
-    if (puzzle.moves[currentMove] === uci || newPos.isCheckmate()) {
-      if (currentMove === puzzle.moves.length - 1) {
-        if (puzzle.completion !== "incorrect") {
-          await changeCompletion("correct");
-        }
-        setEnded(false);
-
-        if (db && jumpToNextPuzzleImmediately) {
-          await generatePuzzle(db);
-          reset();
-          return;
-        }
-      }
-      const newMoves = puzzle.moves.slice(currentMove, currentMove + 2);
+    const isSolutionMove = puzzle.moves[currentMove] === uci;
+    // Any checkmate solves the puzzle, even if the solution lists another one.
+    if (isSolutionMove || newPos.isCheckmate()) {
+      // Play the move first: until it's in the tree, any render puts the piece back where it
+      // came from, which showed as the piece turning round halfway.
       makeMoves({
-        payload: newMoves,
+        payload: isSolutionMove ? puzzle.moves.slice(currentMove, currentMove + 2) : [uci],
         mainline: true,
         changeHeaders: false,
       });
+      const isSolved = !isSolutionMove || currentMove === puzzle.moves.length - 1;
+      if (isSolved) {
+        if (puzzle.completion !== "incorrect") {
+          await changeCompletion("correct");
+        }
+
+        if (jumpToNextPuzzleImmediately) {
+          // Let the last move land before the next puzzle replaces it.
+          await new Promise((resolve) => setTimeout(resolve, SOLVED_MS));
+          const { root } = store.getState();
+          if (root.fen === puzzle.fen) await generatePuzzle();
+        }
+      }
     } else {
+      const solution = parseUci(puzzle.moves[currentMove] ?? "");
+      const isRightPiece =
+        isNormal(move) && !!solution && isNormal(solution) && solution.from === move.from;
+      if (isNormal(move)) {
+        const side = castlingSide(pos, move);
+        setLastWrongMove({
+          fromFen: currentNode.fen,
+          fen: makeFen(newPos.toSetup()),
+          from: move.from,
+          to: side ? kingCastlesTo(pos.turn, side) : move.to,
+          hint: solution && isNormal(solution) && !isRightPiece ? solution.from : null,
+        });
+      }
       makeMove({
         payload: move,
         changePosition: false,
         changeHeaders: false,
       });
-      if (!ended) {
-        await changeCompletion("incorrect");
-      }
-      setEnded(true);
+      await changeCompletion("incorrect", isRightPiece ? "wrongSquare" : "wrongPiece");
     }
     reset();
   }
@@ -129,9 +180,6 @@ function PuzzleBoard({
     <Box w="100%" h="100%" ref={parentRef}>
       <Box
         className={classes.chessboard}
-        onClick={() => {
-          eraseDrawablesOnClick && clearShapes();
-        }}
         style={{
           maxWidth: parentHeight,
         }}
@@ -141,8 +189,8 @@ function PuzzleBoard({
           cancelMove={() => setPendingMove(null)}
           confirmMove={async (p) => {
             if (pendingMove) {
-              await checkMove({ ...pendingMove, promotion: p });
               setPendingMove(null);
+              await checkMove({ ...pendingMove, promotion: p });
             }
           }}
           turn={turn}
@@ -158,7 +206,7 @@ function PuzzleBoard({
           drawable={{
             enabled: true,
             visible: true,
-            autoShapes: boardShapes,
+            autoShapes: [...boardShapes, ...hintShapes(hint, currentNode.fen)],
             onChange: (shapes) => {
               setShapes(shapes);
             },
@@ -167,6 +215,7 @@ function PuzzleBoard({
             free: false,
             color:
               puzzle &&
+              !wrongMove &&
               equal(position, Array(currentMove).fill(0)) &&
               (puzzle.completion === "incomplete" || puzzle.completion === "incorrect")
                 ? turn
@@ -190,12 +239,28 @@ function PuzzleBoard({
             },
           }}
           lastMove={
-            moveHighlight && currentNode.move ? chessgroundMove(currentNode.move) : undefined
+            !moveHighlight
+              ? undefined
+              : wrongMove
+                ? [makeSquare(wrongMove.from), makeSquare(wrongMove.to)]
+                : currentNode.move
+                  ? chessgroundMove(currentNode.move)
+                  : undefined
           }
           turnColor={turn}
-          fen={currentNode.fen}
-          check={moveHighlight && pos?.isCheck()}
+          fen={wrongMove?.fen ?? currentNode.fen}
+          check={moveHighlight && !wrongMove && pos?.isCheck()}
         />
+        {wrongMove && (
+          <Box pos="absolute" inset={0} style={{ pointerEvents: "none" }}>
+            <AnnotationHint
+              square={wrongMove.to}
+              annotation="⊗"
+              orientation={orientation}
+              corner="left"
+            />
+          </Box>
+        )}
       </Box>
     </Box>
   );

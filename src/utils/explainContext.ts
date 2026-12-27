@@ -186,7 +186,10 @@ export async function buildExplainRequest(opts: {
                 key.length ? ` (${key.join(", ")})` : ""
             }, and what ${meWhite ? "White" : meBlack ? "Black" : "each side"} should learn from it.`,
         );
-        return { focus: { label: "the whole game", cls: null, path: null }, message: parts.join("\n\n") };
+        return {
+            focus: { label: "the whole game", cls: null, path: null },
+            message: parts.join("\n\n"),
+        };
     }
 
     const ply = node.halfMoves;

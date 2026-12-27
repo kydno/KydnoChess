@@ -137,20 +137,22 @@ describe("engine defaults migration", () => {
         localStorage.setItem("engine-defaults", JSON.stringify(lc0Defaults));
         const m = await import("@/state/engineDefaults");
         const d = m.readEngineDefaults();
-        for (const role of ["hint", "opponent", "analysis", "evalBar"] as const) {
+        for (const role of ["hint", "analysis", "evalBar"] as const) {
             expect(d[role]).toEqual(m.DEFAULT_ENGINE_DEFAULTS[role]);
             expect(d[role].engineId).toBe("stockfish");
         }
+        // From when the opponent had a default too.
+        expect(d).not.toHaveProperty("opponent");
         expect(localStorage.getItem("engine-defaults-version")).toBe("3");
 
         // Afterwards the user's choice wins.
         localStorage.setItem(
             "engine-defaults",
-            JSON.stringify({ ...d, opponent: { engineId: "lc0-maia-1100", nodes: 1 } }),
+            JSON.stringify({ ...d, hint: { engineId: "lc0-maia-1100", nodes: 1 } }),
         );
         vi.resetModules();
         const again = await import("@/state/engineDefaults");
-        expect(again.readEngineDefaults().opponent).toEqual({
+        expect(again.readEngineDefaults().hint).toEqual({
             engineId: "lc0-maia-1100",
             nodes: 1,
         });
