@@ -5,7 +5,7 @@
 <p>Chess analysis, chess.com-style game review, AI move explanations and training.<br />
 Runs in your browser, served from your own machine.</p>
 
-<p><b>v1.0.0</b> · GPL-3.0 · a fork of <a href="https://github.com/franciscoBSalgueiro/en-croissant">En Croissant</a></p>
+<p>GPL-3.0 · a fork of <a href="https://github.com/franciscoBSalgueiro/en-croissant">En Croissant</a></p>
 
 </div>
 
@@ -16,6 +16,7 @@ multi-engine UCI analysis, repertoire training with spaced repetition, puzzles a
 position search. On top of that it adds the following.
 
 **Game Review**
+
 - A chess.com-style report for every opened game: eval graph, accuracy per player,
   and counts of Best, Excellent, Good, Inaccuracy, Mistake, Miss and Blunder moves.
   Click a count to jump to that move.
@@ -25,23 +26,44 @@ position search. On top of that it adds the following.
   **Analyze again** re-runs it with your current default.
 
 **Explain why (AI)**
+
 - Ask an LLM (OpenAI, Anthropic or OpenRouter key) why a move was a blunder or
   the best move. It gets the game, the review and fresh engine lines.
 - Explanations stack per move and show up on every move they mention.
-  Ask follow-up questions in place.
+  Ask follow-up questions in place. They are saved with the game until you delete them.
+- Pick the model and how hard it thinks. The picker shows how well that model plays
+  chess by itself, from the [LLM Chess Benchmark](https://chessbenchllm.onrender.com/).
+
+**Puzzles**
+
+- Make puzzles from your own games: choose whose games, how many (up to as many as
+  there are) and how long the engine looks. They get a rating on the Lichess puzzle scale.
+- **View game** on a finished puzzle opens the game it came from at that position and
+  analyses it.
+- Tick several sets to take turns between them. Adaptive difficulty follows your puzzle
+  history, and the timer pauses while you're away.
 
 **Engines**
+
 - Settings → Engine Defaults: pick the engine and node budget (log-scale slider)
-  for hints, your opponent, analysis and the in-game eval bar.
+  for hints, analysis and the in-game eval bar. Your opponent is the engine you last
+  played against.
+- Add engines and change their settings under **Files → Engines**.
 - Works out of the box with Lc0 networks: BT4, Little Demon 2 and Maia 1100
   (human-like opponent).
 - Idle engines shut down automatically, so big networks don't pile up in memory.
 
 **Play**
+
 - Play against an engine or a friend, with an optional live eval bar and a
   per-game hint allowance.
+- Lose a game after five or more moves and its review opens by itself (Settings →
+  Engine Defaults turns this off).
 
-**Home and databases**
+**Files and databases**
+
+- **Files** has your PGN files, databases, puzzle sets and engines in one place.
+
 - **Recent Games** brings together database games you analysed, games you played
   in KydnoChess and PGN files, each with its analysis status.
 - An empty analysis board opens on **Suggested**: games to continue analysing,
@@ -51,6 +73,7 @@ position search. On top of that it adds the following.
   of them to analyse it. Player names in reviews link straight there.
 
 **Board**
+
 - Coordinates inside the edge squares in the opposite square colour, chess.com style.
 
 ## Run it (browser)
@@ -73,8 +96,9 @@ local server and the desktop window is turned off.
 ## Security
 
 - The local server listens on `127.0.0.1` only. It rejects other hosts, other
-  origins and cross-site requests, and requires a custom header for anything
-  that changes state. Don't expose ports 1420 or 1422 to a network.
+  origins, cross-site requests and links that open it as a page, and requires a
+  custom header for anything that changes state or fetches from other sites.
+  Don't expose ports 1420 or 1422 to a network.
 - API keys for Explain why are kept in your browser's local storage, are sent
   only to the provider they belong to, and are never part of this repo.
 - Requests to lichess and chess.com use the app's own User-Agent. Your browser's

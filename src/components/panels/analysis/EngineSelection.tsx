@@ -55,7 +55,7 @@ function EngineSelection() {
             <Trans
               i18nKey="Engines.Selection.None"
               components={{
-                addEngineLink: <Link to="/engines" />,
+                addEngineLink: <Link to="/files" search={{ filter: "engines" }} />,
               }}
             />
           </Text>

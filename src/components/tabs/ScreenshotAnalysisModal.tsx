@@ -4,11 +4,7 @@ import { useAtom, useSetAtom, useStore } from "jotai";
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Chessground } from "@/chessground/Chessground";
-import {
-  boardEditingFamily,
-  currentAnalysisTabAtom,
-  tabsAtom,
-} from "@/state/atoms";
+import { boardEditingFamily, currentAnalysisTabAtom, tabsAtom } from "@/state/atoms";
 import { markBoardDefaulted } from "@/components/boards/BoardAnalysis";
 import { chessopsError } from "@/utils/chessops";
 import { defaultTree } from "@/utils/treeReducer";

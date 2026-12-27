@@ -12,10 +12,10 @@ import {
   Tooltip,
   UnstyledButton,
 } from "@mantine/core";
-import { IconPlayerStop, IconSend, IconSettings, IconSparkles } from "@tabler/icons-react";
+import { IconPlayerStop, IconSend, IconSettings, IconSparkles, IconX } from "@tabler/icons-react";
 import { useNavigate } from "@tanstack/react-router";
 import equal from "fast-deep-equal";
-import { atom, useAtom, useAtomValue } from "jotai";
+import { atom, useAtomValue, useStore as useJotaiStore } from "jotai";
 import { atomFamily } from "jotai/utils";
 import { useContext, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -23,32 +23,37 @@ import remarkGfm from "remark-gfm";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { activeTabAtom, enginesAtom, sessionsAtom } from "@/state/atoms";
+import { explanationsAtom, saveExplanationAtom } from "@/state/explanations";
 import { analysedByFamily } from "@/state/preAnalysis";
 import { engineDefaultsAtom } from "@/state/engineDefaults";
 import { detectProvider, llmSettingsAtom, PROVIDER_LABEL } from "@/state/llm";
 import type { LocalEngine } from "@/utils/engines";
-import { buildExplainRequest, type ExplainFocus, moveNumber, SYSTEM_PROMPT } from "@/utils/explainContext";
+import { buildExplainRequest, moveNumber, SYSTEM_PROMPT } from "@/utils/explainContext";
+import { gameLine, isAboutGame, isAnswered, type SavedExplanation } from "@/utils/explanations";
 import { mentionsMove, type MoveRef } from "@/utils/explainRelevance";
 import { type ChatMessage, streamChat } from "@/utils/llm";
 import type { TreeNode } from "@/utils/treeReducer";
 import { ClassBadge } from "./GameReview";
 import { useReviewExtras } from "./useReviewExtras";
 
-/** One "Explain why" answer (plus any follow-ups). */
-type Explanation = {
-  id: string;
-  createdAt: number;
-  focus: ExplainFocus;
-  /** messages[0] is the long analysis context; it isn't shown */
-  messages: ChatMessage[];
+/** An explanation, perhaps still being written. */
+type Explanation = SavedExplanation & {
   status: string | null;
   error: string | null;
   busy: boolean;
 };
 
+const settled = (e: SavedExplanation): Explanation => ({
+  ...e,
+  status: null,
+  error: null,
+  busy: false,
+});
+
 /**
- * Every explanation asked for in a board tab, oldest first. They never replace
- * each other; the panel shows the ones relevant to the current move.
+ * Explanations asked for or continued in a board tab since the app was opened. They
+ * never replace each other; the panel shows the ones relevant to the current move.
+ * Answers are also saved (`explanationsAtom`) as soon as they're complete.
  */
 const explainFamily = atomFamily((_tab: string) => atom<Explanation[]>([]));
 const controllers = new Map<string, AbortController>();
@@ -73,7 +78,18 @@ export default function ExplainPanel() {
   const position = useStore(store, (s) => s.position);
   const goToMove = useStore(store, (s) => s.goToMove);
   const activeTab = useAtomValue(activeTabAtom) ?? "";
-  const [items, setItems] = useAtom(explainFamily(activeTab));
+  const jotai = useJotaiStore();
+  const liveAtom = explainFamily(activeTab);
+  const live = useAtomValue(liveAtom);
+  const saved = useAtomValue(explanationsAtom);
+  const items = useMemo(() => {
+    const game = gameLine(root);
+    const inTab = new Set(live.map((e) => e.id));
+    return [
+      ...saved.filter((e) => !inTab.has(e.id) && isAboutGame(e, game, false)).map(settled),
+      ...live.filter((e) => isAboutGame(e, game, true)),
+    ];
+  }, [root, live, saved]);
   const llm = useAtomValue(llmSettingsAtom);
   const analysis = useAtomValue(engineDefaultsAtom).analysis;
   const engines = useAtomValue(enginesAtom);
@@ -95,7 +111,26 @@ export default function ExplainPanel() {
   const engineNodes = reviewEngine && analysedBy ? analysedBy.nodes : analysis.nodes;
 
   const patch = (id: string, fn: (e: Explanation) => Explanation) =>
-    setItems((list) => list.map((e) => (e.id === id ? fn(e) : e)));
+    jotai.set(liveAtom, (list) => {
+      // A follow-up on a saved explanation: go on with it in this tab.
+      const earlier = list.some((e) => e.id === id)
+        ? undefined
+        : jotai.get(explanationsAtom).find((e) => e.id === id);
+      return (earlier ? [...list, settled(earlier)] : list).map((e) => (e.id === id ? fn(e) : e));
+    });
+
+  function save(id: string) {
+    const done = jotai.get(liveAtom).find((e) => e.id === id);
+    if (!done || !isAnswered(done.messages)) return;
+    const { status: _status, error: _error, busy: _busy, ...explanation } = done;
+    jotai.set(saveExplanationAtom, explanation);
+  }
+
+  function remove(id: string) {
+    controllers.get(id)?.abort();
+    jotai.set(liveAtom, (list) => list.filter((e) => e.id !== id));
+    jotai.set(explanationsAtom, (list) => list.filter((e) => e.id !== id));
+  }
 
   async function ask(id: string, messages: ChatMessage[]) {
     controllers.get(id)?.abort();
@@ -104,6 +139,7 @@ export default function ExplainPanel() {
     patch(id, (e) => ({
       ...e,
       messages: [...messages, { role: "assistant", content: "" }],
+      answeredBy: `${provider ? PROVIDER_LABEL[provider] : ""} · ${llm.model ?? ""}`,
       busy: true,
       error: null,
       status: `Asking ${llm.model}…`,
@@ -137,7 +173,8 @@ export default function ExplainPanel() {
           e.messages[e.messages.length - 1]?.content === "" ? e.messages.slice(0, -1) : e.messages,
       }));
     } finally {
-      controllers.delete(id);
+      if (controllers.get(id) === controller) controllers.delete(id);
+      save(id);
     }
   }
 
@@ -150,17 +187,20 @@ export default function ExplainPanel() {
     const { position, headers } = store.getState();
     const node = nodeAt(store.getState().root, position);
     const id = newId();
-    setItems((list) => [
+    jotai.set(liveAtom, (list) => [
       ...list,
       {
+        ...gameLine(store.getState().root),
         id,
         createdAt: Date.now(),
         focus: {
-          label: node?.move && node.san ? `${moveNumber(node.halfMoves)} ${node.san}` : "the whole game",
+          label:
+            node?.move && node.san ? `${moveNumber(node.halfMoves)} ${node.san}` : "the whole game",
           cls: null,
           path: node?.move ? [...position] : null,
         },
         messages: [],
+        answeredBy: "",
         status: "Gathering the analysis…",
         error: null,
         busy: true,
@@ -203,7 +243,7 @@ export default function ExplainPanel() {
       const onMainline = position.every((i) => i === 0);
       let count = 0;
       if (onMainline) {
-        for (let n = root; n.children.length > 0; ) {
+        for (let n = root; n.children.length > 0;) {
           n = n.children[0];
           if (n.san && bareSan(n.san) === bareSan(current.san)) count++;
         }
@@ -271,13 +311,11 @@ export default function ExplainPanel() {
         <ExplanationCard
           key={e.id}
           item={e}
-          modelLabel={`${provider ? PROVIDER_LABEL[provider] : ""} · ${llm.model ?? ""}`}
           canGoTo={!!e.focus.path && !!nodeAt(root, e.focus.path) && !equal(e.focus.path, position)}
           onGoTo={() => e.focus.path && goToMove(e.focus.path)}
-          onFollowUp={(text) =>
-            void ask(e.id, [...e.messages, { role: "user", content: text }])
-          }
+          onFollowUp={(text) => void ask(e.id, [...e.messages, { role: "user", content: text }])}
           onStop={() => controllers.get(e.id)?.abort()}
+          onRemove={() => remove(e.id)}
         />
       ))}
     </Stack>
@@ -286,18 +324,18 @@ export default function ExplainPanel() {
 
 function ExplanationCard({
   item,
-  modelLabel,
   canGoTo,
   onGoTo,
   onFollowUp,
   onStop,
+  onRemove,
 }: {
   item: Explanation;
-  modelLabel: string;
   canGoTo: boolean;
   onGoTo: () => void;
   onFollowUp: (text: string) => void;
   onStop: () => void;
+  onRemove: () => void;
 }) {
   const [draft, setDraft] = useState("");
   // The first user message is the (long) analysis context: don't show it.
@@ -330,9 +368,22 @@ function ExplanationCard({
               </Group>
             </UnstyledButton>
           </Tooltip>
-          <Text size="xs" c="dimmed" truncate>
-            {modelLabel}
-          </Text>
+          <Group gap={4} wrap="nowrap" miw={0}>
+            <Text size="xs" c="dimmed" truncate>
+              {item.answeredBy}
+            </Text>
+            <Tooltip label="Delete this explanation" openDelay={400}>
+              <ActionIcon
+                size="sm"
+                variant="subtle"
+                color="gray"
+                aria-label="Delete this explanation"
+                onClick={onRemove}
+              >
+                <IconX size="0.9rem" />
+              </ActionIcon>
+            </Tooltip>
+          </Group>
         </Group>
 
         <Box>

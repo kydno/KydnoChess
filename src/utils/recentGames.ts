@@ -100,7 +100,7 @@ export async function openDatabaseGame(
     store: JotaiStore,
     database: string,
     game: NormalizedGame,
-    replaceTabId?: string,
+    { replaceTabId, position }: { replaceTabId?: string; position?: number[] } = {},
 ) {
     const id = await createTab({
         tab: { name: `${game.white} - ${game.black}`, type: "analysis" },
@@ -109,6 +109,7 @@ export async function openDatabaseGame(
         pgn: game.moves,
         headers: game as unknown as GameHeaders,
         gameOrigin: { kind: "database", database, gameId: game.id },
+        position,
     });
     replaceTab(store, replaceTabId, id);
     return id;

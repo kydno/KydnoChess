@@ -4,10 +4,21 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { fetch as proxyFetch } from "@tauri-apps/plugin-http";
 import { detectProvider, type LlmEffort, type LlmProvider } from "@/state/llm";
+import { EFFORT_ORDER, modelKey } from "./llmElo";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 
-export type LlmModel = { id: string; label: string; created: number };
+export type EffortLevel = Exclude<LlmEffort, "default">;
+
+export type LlmModel = {
+    id: string;
+    label: string;
+    created: number;
+    /** Effort levels the model accepts, lowest first. Empty: it has no effort setting. */
+    efforts: EffortLevel[];
+    /** The level used when none is sent, if known. */
+    defaultEffort: EffortLevel | null;
+};
 
 // ---------------------------------------------------------------------------
 // Anthropic (official SDK, pointed at the proxy fetch)
@@ -31,6 +42,9 @@ const FALLBACK_MODELS = new Set([
     "claude-sonnet-5-5",
 ]);
 
+/** Models that accept an effort level but only think when asked to. */
+const THINKS_ON_REQUEST = /^claude-(opus-4-[678]|sonnet-4-6)/;
+
 async function streamAnthropic(opts: StreamOptions): Promise<void> {
     const client = anthropicClient(opts.apiKey);
     const useEffort = opts.effort !== "default";
@@ -38,11 +52,18 @@ async function streamAnthropic(opts: StreamOptions): Promise<void> {
     const run = async (withEffort: boolean) => {
         const params = {
             model: opts.model,
-            max_tokens: 16000,
+            // Thinking counts towards the limit, so the higher levels need more room.
+            max_tokens:
+                withEffort && ["high", "xhigh", "max"].includes(opts.effort) ? 64000 : 16000,
             system: opts.system,
             messages: opts.messages,
             ...(withEffort
-                ? { output_config: { effort: opts.effort as "low" | "medium" | "high" } }
+                ? {
+                      output_config: { effort: opts.effort },
+                      ...(THINKS_ON_REQUEST.test(opts.model) && {
+                          thinking: { type: "adaptive" },
+                      }),
+                  }
                 : {}),
         };
         let stopReason: string | null;
@@ -209,6 +230,43 @@ export async function streamChat(opts: StreamOptions): Promise<void> {
 const OPENAI_EXCLUDE =
     /(audio|realtime|tts|transcribe|whisper|dall-e|image|embedding|moderation|search|instruct|babbage|davinci|computer-use)/i;
 
+type OpenRouterModel = {
+    id: string;
+    name?: string;
+    created: number;
+    reasoning?: { supported_efforts?: string[] | null; default_effort?: string | null } | null;
+};
+
+type Efforts = Pick<LlmModel, "efforts" | "defaultEffort">;
+
+function openRouterEfforts({ reasoning }: OpenRouterModel): Efforts {
+    const supported = reasoning?.supported_efforts ?? [];
+    return {
+        efforts: EFFORT_ORDER.filter((e) => supported.includes(e)),
+        defaultEffort: EFFORT_ORDER.find((e) => e === reasoning?.default_effort) ?? null,
+    };
+}
+
+/**
+ * Effort levels from OpenRouter's public model list (no key sent), by `modelKey`. OpenAI
+ * doesn't report them at all, and Anthropic doesn't say which one is the default.
+ */
+async function publicEfforts(vendor: "openai" | "anthropic"): Promise<Map<string, Efforts>> {
+    try {
+        const res = await proxyFetch("https://openrouter.ai/api/v1/models", {
+            signal: AbortSignal.timeout(8000),
+        });
+        const { data } = (await res.json()) as { data: OpenRouterModel[] };
+        return new Map(
+            data
+                .filter((m) => m.id.startsWith(`${vendor}/`))
+                .map((m) => [modelKey(m.id), openRouterEfforts(m)]),
+        );
+    } catch {
+        return new Map();
+    }
+}
+
 /** Chat models available to this key, newest first. */
 export async function listModels(
     apiKey: string,
@@ -220,12 +278,20 @@ export async function listModels(
 
     if (provider === "anthropic") {
         const client = anthropicClient(apiKey);
+        const known = publicEfforts("anthropic");
         try {
             for await (const m of client.models.list()) {
                 models.push({
                     id: m.id,
                     label: m.display_name || m.id,
                     created: Date.parse(m.created_at) || 0,
+                    efforts: EFFORT_ORDER.filter(
+                        (e) =>
+                            e !== "none" &&
+                            e !== "minimal" &&
+                            m.capabilities?.effort?.[e]?.supported,
+                    ),
+                    defaultEffort: (await known).get(modelKey(m.id))?.defaultEffort ?? null,
                 });
             }
         } catch (err) {
@@ -234,9 +300,12 @@ export async function listModels(
             throw err;
         }
     } else if (provider === "openai") {
-        const res = await proxyFetch("https://api.openai.com/v1/models", {
-            headers: { Authorization: `Bearer ${apiKey.trim()}` },
-        });
+        const [res, known] = await Promise.all([
+            proxyFetch("https://api.openai.com/v1/models", {
+                headers: { Authorization: `Bearer ${apiKey.trim()}` },
+            }),
+            publicEfforts("openai"),
+        ]);
         if (!res.ok) {
             throw new Error(
                 res.status === 401 ? "OpenAI rejected the API key." : await readError(res),
@@ -245,17 +314,29 @@ export async function listModels(
         const j = (await res.json()) as { data: { id: string; created: number }[] };
         models = j.data
             .filter((m) => /^(gpt-|o\d|chatgpt-)/.test(m.id) && !OPENAI_EXCLUDE.test(m.id))
-            .map((m) => ({ id: m.id, label: m.id, created: m.created * 1000 }));
+            .map((m) => ({
+                id: m.id,
+                label: m.id,
+                created: m.created * 1000,
+                ...(known.get(modelKey(m.id)) ?? {
+                    // Not listed: the levels every OpenAI reasoning model takes.
+                    efforts: /^(o\d|gpt-[5-9])/.test(m.id)
+                        ? (["low", "medium", "high"] as const).slice()
+                        : [],
+                    defaultEffort: null,
+                }),
+            }));
     } else {
         const res = await proxyFetch("https://openrouter.ai/api/v1/models", {
             headers: { Authorization: `Bearer ${apiKey.trim()}` },
         });
         if (!res.ok) throw new Error(await readError(res));
-        const j = (await res.json()) as { data: { id: string; name?: string; created: number }[] };
+        const j = (await res.json()) as { data: OpenRouterModel[] };
         models = j.data.map((m) => ({
             id: m.id,
             label: m.name || m.id,
             created: m.created * 1000,
+            ...openRouterEfforts(m),
         }));
     }
 

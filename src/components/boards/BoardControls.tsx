@@ -21,13 +21,7 @@ import { memo, useContext, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
-import {
-  activeTabAtom,
-  autoSaveAtom,
-  currentTabAtom,
-  eraseDrawablesOnClickAtom,
-  tabsAtom,
-} from "@/state/atoms";
+import { activeTabAtom, autoSaveAtom, currentTabAtom, tabsAtom } from "@/state/atoms";
 import { keyMapAtom } from "@/state/keybinds";
 import { getPGN } from "@/utils/chess";
 import { createTab } from "@/utils/tabs";
@@ -68,7 +62,6 @@ function BoardControls({
   const setTabs = useSetAtom(tabsAtom);
   const setActiveTab = useSetAtom(activeTabAtom);
   const autoSave = useAtomValue(autoSaveAtom);
-  const eraseDrawablesOnClick = useAtomValue(eraseDrawablesOnClickAtom);
   const creatingPlayTab = useRef(false);
   const [isCreatingPlayTab, setIsCreatingPlayTab] = useState(false);
   const modeActionLabel = t(
@@ -181,13 +174,11 @@ function BoardControls({
           )}
         </ActionIcon>
       </Tooltip>
-      {!eraseDrawablesOnClick && (
-        <Tooltip position="right" label={t("Board.Action.ClearDrawings")}>
-          <ActionIcon onClick={() => clearShapes()}>
-            <IconEraser size="1.2rem" />
-          </ActionIcon>
-        </Tooltip>
-      )}
+      <Tooltip position="right" label={t("Board.Action.ClearDrawings")}>
+        <ActionIcon onClick={() => clearShapes()}>
+          <IconEraser size="1.2rem" />
+        </ActionIcon>
+      </Tooltip>
       {(!disableVariations || allowEditing) && (
         <Tooltip position="right" label={t("Board.Action.EditPosition")}>
           <ActionIcon onClick={() => toggleEditingMode()}>

@@ -17,6 +17,16 @@ export interface Puzzle {
     completion: Completion;
     timeSpent?: number;
     themes?: string[];
+    /** File of the set it came from. Missing in sessions from before this was recorded. */
+    db?: string;
+    /** Rating range asked for when it was drawn; a small set may not have a puzzle in it. */
+    wantedRange?: [number, number];
+    /** When it was drawn (ms). Missing in sessions from before there was a history. */
+    startedAt?: number;
+    /** Opened again from the history, rather than drawn in this tab. */
+    replayed?: boolean;
+    /** Tab its analysis was opened in. */
+    analysisTab?: string;
 }
 
 async function getPuzzleDatabase(name: string): Promise<PuzzleDatabaseInfo | null> {

@@ -49,7 +49,9 @@ export function baseDirPath(dir: BaseDirectory): string {
         case BaseDirectory.Resource:
             return env.resource;
         default:
-            throw new Error(`BaseDirectory ${BaseDirectory[dir]} is not supported in the browser port`);
+            throw new Error(
+                `BaseDirectory ${BaseDirectory[dir]} is not supported in the browser port`,
+            );
     }
 }
 

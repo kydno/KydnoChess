@@ -27,7 +27,9 @@ describe("mentionsMove", () => {
 
     it("only matches a bare SAN when it's unique in the game", () => {
         expect(mentionsMove("taking with dxe4 was bad", dxe4)).toBe(false);
-        expect(mentionsMove("taking with dxe4 was bad", { ...dxe4, uniqueInGame: true })).toBe(true);
+        expect(mentionsMove("taking with dxe4 was bad", { ...dxe4, uniqueInGame: true })).toBe(
+            true,
+        );
         expect(mentionsMove("Nxe4 instead", { ...dxe4, uniqueInGame: true })).toBe(false);
         expect(mentionsMove("**dxe4** was bad", { ...dxe4, uniqueInGame: true })).toBe(true);
     });

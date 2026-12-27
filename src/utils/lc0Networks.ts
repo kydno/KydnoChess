@@ -48,6 +48,9 @@
 
 import type { EngineRole } from "@/state/engineDefaults";
 
+/** Engine Defaults roles, plus the engine you play against. */
+export type SearchRole = EngineRole | "opponent";
+
 export type Lc0Network = {
     /** Stable key used in this table. */
     key: string;
@@ -55,8 +58,8 @@ export type Lc0Network = {
     name: string;
     /** Representative Elo (see the notes above). */
     elo: number;
-    /** Suggested search budget in nodes for each Engine Defaults role. */
-    nodes: Record<EngineRole, number>;
+    /** Suggested search budget in nodes for each Engine Defaults role, and for playing against. */
+    nodes: Record<SearchRole, number>;
     /** Engine ids that refer to this network (the ids in engines.json). */
     ids: string[];
     /** Matches the file name (no folders, lower-cased) of the WeightsFile option. */
@@ -65,7 +68,7 @@ export type Lc0Network = {
     hardware: string;
 };
 
-const everyRole = (n: number): Record<EngineRole, number> => ({
+const everyRole = (n: number): Record<SearchRole, number> => ({
     hint: n,
     opponent: n,
     analysis: n,
@@ -80,7 +83,7 @@ export const LC0_NETWORKS: readonly Lc0Network[] = [
     {
         // Not an Lc0 network, but the default engine for every role, so its
         // suggested budgets live here too (matched by its stable id only). They
-        // equal DEFAULT_ENGINE_DEFAULTS: ~1.6M nodes/s on one thread of an Apple M5.
+        // equal the ones in state/engineDefaults.ts: ~1.6M nodes/s on one thread of an Apple M5.
         // Elo: Stockfish 19 on the same CCRL 40/15 scale as the Download card.
         key: "stockfish",
         name: "Stockfish",
@@ -163,6 +166,6 @@ export function engineElo(engine: EngineLike): number | null {
 }
 
 /** Suggested nodes for this engine in this role, or null if it isn't a known network. */
-export function suggestedNodes(engine: EngineLike, role: EngineRole): number | null {
+export function suggestedNodes(engine: EngineLike, role: SearchRole): number | null {
     return findLc0Network(engine)?.nodes[role] ?? null;
 }

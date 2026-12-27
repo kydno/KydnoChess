@@ -19,6 +19,11 @@
   margin-top: var(--mantine-spacing-sm);
 }
 
+/* Room for a list that opens downwards, up to 8 options long. */
+.item:has([data-menu-below]) {
+  padding-bottom: 240px;
+}
+
 .title {
   line-height: 1;
 }

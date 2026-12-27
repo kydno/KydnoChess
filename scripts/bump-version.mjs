@@ -20,21 +20,21 @@ const next = process.argv[2] ?? `${major}.${minor}.${patch + 1}`;
 if (!/^\d+\.\d+\.\d+$/.test(next)) throw new Error(`Not a version: ${next}`);
 
 const replaceOnce = (path, text, pattern, replacement) => {
-    if (!pattern.test(text)) throw new Error(`Version not found in ${path}`);
-    writeFileSync(path, text.replace(pattern, replacement));
+  if (!pattern.test(text)) throw new Error(`Version not found in ${path}`);
+  writeFileSync(path, text.replace(pattern, replacement));
 };
 
 replaceOnce(pkgPath, pkg, /"version":\s*"[^"]+"/, `"version": "${next}"`);
 replaceOnce(
-    cargoPath,
-    readFileSync(cargoPath, "utf8"),
-    /(\[package\]\nname = "kydnochess"\nversion = )"[^"]+"/,
-    `$1"${next}"`,
+  cargoPath,
+  readFileSync(cargoPath, "utf8"),
+  /(\[package\]\nname = "kydnochess"\nversion = )"[^"]+"/,
+  `$1"${next}"`,
 );
 replaceOnce(
-    lockPath,
-    readFileSync(lockPath, "utf8"),
-    /(name = "kydnochess"\nversion = )"[^"]+"/,
-    `$1"${next}"`,
+  lockPath,
+  readFileSync(lockPath, "utf8"),
+  /(name = "kydnochess"\nversion = )"[^"]+"/,
+  `$1"${next}"`,
 );
 console.log(`KydnoChess version ${current[0].match(/[\d.]+/)[0]} → ${next}`);

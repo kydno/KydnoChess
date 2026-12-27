@@ -1,6 +1,16 @@
 import { env } from "../backend";
 
-export type Platform = "linux" | "macos" | "ios" | "freebsd" | "dragonfly" | "netbsd" | "openbsd" | "solaris" | "android" | "windows";
+export type Platform =
+    | "linux"
+    | "macos"
+    | "ios"
+    | "freebsd"
+    | "dragonfly"
+    | "netbsd"
+    | "openbsd"
+    | "solaris"
+    | "android"
+    | "windows";
 export type OsType = "linux" | "windows" | "macos" | "ios" | "android";
 export type Arch = string;
 export type Family = "unix" | "windows";

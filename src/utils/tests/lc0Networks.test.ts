@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { DEFAULT_ENGINE_DEFAULTS, type EngineRole } from "@/state/engineDefaults";
-import { engineElo, findLc0Network, suggestedNodes, weightsFileName } from "../lc0Networks";
+import { DEFAULT_ENGINE_DEFAULTS, DEFAULT_OPPONENT_NODES } from "@/state/engineDefaults";
+import {
+    engineElo,
+    findLc0Network,
+    type SearchRole,
+    suggestedNodes,
+    weightsFileName,
+} from "../lc0Networks";
 
 const NETWORKS = "/Users/me/Library/Application Support/org.encroissant.app/engines/networks";
 
@@ -16,7 +22,7 @@ function lc0(id: string, weights?: unknown, elo?: number | null) {
     };
 }
 
-const ROLES: EngineRole[] = ["hint", "opponent", "analysis", "evalBar"];
+const ROLES: SearchRole[] = ["hint", "opponent", "analysis", "evalBar"];
 
 describe("findLc0Network", () => {
     test("matches the stable engine ids", () => {
@@ -107,10 +113,11 @@ describe("suggestedNodes", () => {
     });
 
     test("the built-in engine defaults match the suggestions", () => {
-        for (const role of ROLES) {
+        for (const role of ["hint", "analysis", "evalBar"] as const) {
             const d = DEFAULT_ENGINE_DEFAULTS[role];
             expect(d.engineId).not.toBeNull();
             expect(suggestedNodes({ id: d.engineId }, role)).toBe(d.nodes);
         }
+        expect(suggestedNodes({ id: "stockfish" }, "opponent")).toBe(DEFAULT_OPPONENT_NODES);
     });
 });

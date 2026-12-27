@@ -31,6 +31,7 @@ import {
 import { keyMapAtom } from "@/state/keybinds";
 import { openFile } from "@/utils/files";
 import { IS_WEB } from "@/utils/platform";
+import { stopActivePuzzleRun } from "@/utils/puzzleGenerationRun";
 import { createTab } from "@/utils/tabs";
 
 type MenuGroup = {
@@ -43,7 +44,7 @@ type MenuAction = {
   label: string;
   shortcut?: string;
   action?: () => void;
-  item?: "Hide" | "Copy" | "Cut" | "Paste" | "SelectAll" | "Undo" | "Redo" | "Quit";
+  item?: "Hide" | "Quit";
 };
 
 async function createMenu(menuActions: MenuGroup[]) {
@@ -232,38 +233,6 @@ function RootLayout() {
     ],
   };
 
-  const macOSEditMenu: MenuGroup = {
-    label: t("Menu.Edit"),
-    options: [
-      {
-        label: t("Menu.Edit.Undo"),
-        item: "Undo",
-      },
-      {
-        label: t("Menu.Edit.Redo"),
-        item: "Redo",
-      },
-      { label: "divider" },
-      {
-        label: t("Menu.Edit.Copy"),
-        item: "Copy",
-      },
-      {
-        label: t("Menu.Edit.Cut"),
-        item: "Cut",
-      },
-      {
-        label: t("Menu.Edit.Paste"),
-        item: "Paste",
-      },
-      { label: "divider" },
-      {
-        label: t("Menu.Edit.SelectAll"),
-        item: "SelectAll",
-      },
-    ],
-  };
-
   const menuActions: MenuGroup[] = useMemo(
     () => [
       ...(isMacOS ? [appMenu] : []),
@@ -293,7 +262,6 @@ function RootLayout() {
             : []),
         ],
       },
-      ...(!isMacOS ? [] : [macOSEditMenu]),
       {
         label: t("Menu.View"),
         options: [
@@ -336,7 +304,7 @@ function RootLayout() {
           {
             label: t("Menu.Help.Documentation"),
             id: "documentation",
-            action: () => openUrl("https://encroissant.org/docs/"),
+            action: () => openUrl("https://github.com/kydno/KydnoChess#readme"),
           },
           {
             label: t("Menu.Help.ClearSavedData"),
@@ -344,8 +312,9 @@ function RootLayout() {
             action: () => {
               ask("Are you sure you want to clear all saved data?", {
                 title: "Clear data",
-              }).then((res) => {
+              }).then(async (res) => {
                 if (res) {
+                  await stopActivePuzzleRun();
                   localStorage.clear();
                   sessionStorage.clear();
                   location.reload();

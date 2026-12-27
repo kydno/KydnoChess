@@ -212,9 +212,10 @@ function AdvancedSettings({ engineName }: { engineName: string }) {
         variant="default"
         onClick={() =>
           navigate({
-            to: "/engines",
+            to: "/files",
             search: {
-              selected: (engines ?? []).findIndex((o) => o.name === engineName),
+              filter: "engines",
+              engine: (engines ?? []).findIndex((o) => o.name === engineName),
             },
           })
         }

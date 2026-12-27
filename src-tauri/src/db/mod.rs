@@ -1,9 +1,9 @@
 mod annotations;
 pub mod collection;
-pub mod multi;
 mod legacy;
 mod legacy_encoding;
 mod models;
+pub mod multi;
 mod pgn;
 mod search;
 
@@ -527,6 +527,9 @@ pub struct GameQuery {
     pub player1: Option<String>,
     #[specta(optional)]
     pub player2: Option<String>,
+    /// Games any of these people played, with either color.
+    #[specta(optional)]
+    pub players: Option<Vec<String>>,
     #[specta(optional)]
     pub tournament: Option<String>,
     #[specta(optional)]
@@ -586,6 +589,12 @@ fn build_game_where_clauses(query: &GameQuery) -> Vec<String> {
 
     if let Some(tournament) = query.tournament.as_deref() {
         clauses.push(format!("event = {}", sql_literal(tournament)));
+    }
+
+    if let Some(players) = query.players.as_ref().filter(|p| !p.is_empty()) {
+        let names: Vec<_> = players.iter().map(|name| sql_literal(name)).collect();
+        let names = names.join(", ");
+        clauses.push(format!("(white IN ({names}) OR black IN ({names}))"));
     }
 
     match query.sides.as_ref() {
@@ -832,6 +841,22 @@ pub async fn get_games(
     };
 
     Ok(QueryResponse { data: games, count })
+}
+
+pub fn game_by_id(
+    file: &Path,
+    id: i32,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<NormalizedGame>, Error> {
+    let db = get_duckdb_pool(&state, file)?.get()?;
+    let game = db
+        .prepare(&format!(
+            "SELECT {NORMALIZED_GAME_COLUMNS} FROM games WHERE id = ?"
+        ))?
+        .query_map([id], parse_normalized_game)?
+        .next()
+        .transpose()?;
+    Ok(game)
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]

@@ -1,6 +1,7 @@
 import { atom } from "jotai";
 import { atomFamily, atomWithStorage } from "jotai/utils";
 import type { EngineBest } from "@/utils/review";
+import type { RatingScaleName } from "@/utils/playedElo";
 
 /** Per board tab: true while the background game pre-analysis is working through moves. */
 export const preAnalysisRunningFamily = atomFamily((_tab: string) => atom(false));
@@ -16,6 +17,22 @@ export const analysedByFamily = atomFamily((_tab: string) => atom<AnalysedBy | n
  * it's opened. Off by default: the Game Review's "Analyze game" starts it.
  */
 export const autoAnalyseGamesAtom = atomWithStorage<boolean>("auto-analyse-games", false);
+
+/** Settings → Engine Defaults: a game you lose against an engine goes straight to its review. */
+export const reviewLossesAtom = atomWithStorage<boolean>("review-losses", true, undefined, {
+    getOnInit: true,
+});
+
+/** Settings → Engine Defaults: which site's ratings the review's "Played like" is on. */
+export const playedLikeScaleAtom = atomWithStorage<RatingScaleName>(
+    "played-like-scale",
+    "chess.com",
+    undefined,
+    { getOnInit: true },
+);
+
+/** Per board tab: how many moves were on the board when the game played there started. */
+export const gameStartPlyFamily = atomFamily((_tab: string) => atom(0));
 
 /** Per board tab: the user asked for this game to be analysed (Analyze game / again). */
 export const preAnalysisRequestedFamily = atomFamily((_tab: string) => atom(false));

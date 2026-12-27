@@ -1,0 +1,18 @@
+/* Results behind "+N" slide out from it one after the other. */
+.revealed {
+  animation: slide-out 220ms ease-out backwards;
+  animation-delay: calc(min(var(--order), 24) * 18ms);
+}
+
+@keyframes slide-out {
+  from {
+    opacity: 0;
+    transform: translateX(-1.75rem) scale(0.6);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .revealed {
+    animation: none;
+  }
+}

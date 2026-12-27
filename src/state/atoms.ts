@@ -236,10 +236,7 @@ export const snapArrowsAtom = atomWithStorage<boolean>("snap-dests", true);
 export const showArrowsAtom = atomWithStorage<boolean>("show-arrows", true);
 export const showConsecutiveArrowsAtom = atomWithStorage<boolean>("show-consecutive-arrows", false);
 export const showVariationArrowsAtom = atomWithStorage<boolean>("show-variation-arrows", false);
-export const eraseDrawablesOnClickAtom = atomWithStorage<boolean>(
-    "erase-drawables-on-click",
-    false,
-);
+export const eraseDrawablesOnClickAtom = atomWithStorage<boolean>("erase-drawables-on-click", true);
 export const autoPromoteAtom = atomWithStorage<boolean>("auto-promote", true);
 export const autoSaveAtom = atomWithStorage<boolean>("auto-save", true);
 export const previewBoardOnHoverAtom = atomWithStorage<boolean>("preview-board-on-hover", true);
@@ -324,7 +321,21 @@ export const referenceDbAtom = unwrap(
     () => null,
 );
 
-export const selectedPuzzleDbAtom = atomWithStorage<string | null>("puzzle-db", null);
+/** Puzzle sets (file paths) puzzles are drawn from, in equal shares. */
+export const selectedPuzzleDbsAtom = atomWithStorage<string[]>(
+    "puzzle-dbs",
+    // Carry over the single set chosen before several could be selected.
+    ((): string[] => {
+        try {
+            const old = JSON.parse(localStorage.getItem("puzzle-db") ?? "null");
+            return typeof old === "string" ? [old] : [];
+        } catch {
+            return [];
+        }
+    })(),
+    undefined,
+    { getOnInit: true },
+);
 
 export type DatabaseConversionState = {
     inProgress: boolean;
@@ -416,7 +427,7 @@ function tabValue<T extends object | string | boolean | number | null | undefine
 
 // Puzzles
 export const hidePuzzleRatingAtom = atomWithStorage<boolean>("hide-puzzle-rating", false);
-export const progressivePuzzlesAtom = atomWithStorage<boolean>("progressive-puzzles", false);
+export const progressivePuzzlesAtom = atomWithStorage<boolean>("progressive-puzzles", true);
 export const jumpToNextPuzzleAtom = atomWithStorage<boolean>("puzzle-jump-immediately", true);
 export const trackPuzzleTimeAtom = atomWithStorage<boolean>("track-puzzle-time", true);
 export const puzzleRatingRangeAtom = atomWithStorage<[number, number]>(
@@ -427,9 +438,6 @@ export const puzzleRatingRangeAtom = atomWithStorage<[number, number]>(
 export const puzzleThemeAtom = atomWithStorage<string | null>("puzzle-theme", null);
 
 export const coverageMinGamesAtom = atomWithStorage<number>("coverage-min-games", 50);
-
-export const puzzleTimerFamily = atomFamily((_tab: string) => atom<number | null>(null));
-export const currentPuzzleTimerAtom = tabValue(puzzleTimerFamily);
 
 // CP / WDL
 
@@ -524,7 +532,15 @@ const pgnOptionsFamily = atomFamily((_tab: string) =>
 );
 export const currentPgnOptionsAtom = tabValue(pgnOptionsFamily);
 
-const currentPuzzleFamily = atomFamily((_tab: string) => atom(0));
+// Kept with the session's puzzles, so a reload comes back to the one on the board.
+const currentPuzzleFamily = atomFamily((tab: string) =>
+    atomWithStorage<number>(
+        `${tab}-current-puzzle`,
+        0,
+        createJSONStorage(() => sessionStorage),
+        { getOnInit: true },
+    ),
+);
 export const currentPuzzleAtom = tabValue(currentPuzzleFamily);
 
 // Game

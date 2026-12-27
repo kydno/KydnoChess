@@ -40,14 +40,20 @@ Or in two terminals: `pnpm web:backend` and `pnpm web:frontend`.
 The backend can read and write any file your user can, so it is locked down:
 
 - It binds to `127.0.0.1` only.
-- It rejects requests whose `Host` or `Origin` isn't localhost, which blocks
-  other websites and DNS rebinding.
-- Non-GET requests must carry an `x-kydnochess` header. That forces a CORS
-  preflight, which the server never approves.
+- It rejects requests whose `Host` isn't localhost, which blocks DNS rebinding, and
+  whose `Origin` isn't the app itself (ports 1420 and 1422, or
+  `EN_CROISSANT_FRONTEND_PORT` and `EN_CROISSANT_WEB_PORT`).
+- Non-GET requests, and everything sent through the proxy, must carry an
+  `x-kydnochess` header. That forces a CORS preflight, which the server never approves.
+- It refuses to be opened as a page (`Sec-Fetch-Mode: navigate`) and sends
+  `Content-Security-Policy: sandbox`. Otherwise a link in somebody else's PGN could
+  show a website through the proxy with the app's own rights.
 - It rejects anything the browser marks `Sec-Fetch-Site: cross-site`, so other
   websites can't load files or use the proxy through image or script tags.
 - AI API keys (Explain why) are stored only in your browser's local storage and
   are sent only to the provider they belong to, through the local proxy.
+- The AI model picker also reads two public lists, without a key or anything about you:
+  OpenRouter's models and the LLM Chess Benchmark leaderboard (once a day).
 - Idle engine processes are shut down automatically. Large networks such as
   Lc0 BT4 use several GB each.
 

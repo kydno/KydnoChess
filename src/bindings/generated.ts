@@ -80,9 +80,14 @@ async getEngineLogs(engine: string, tab: string) : Promise<Result<EngineLog[], s
 async memorySize() : Promise<number> {
     return await TAURI_INVOKE("memory_size");
 },
-async getPuzzle(file: string, minRating: number, maxRating: number, theme: string | null) : Promise<Result<Puzzle, string>> {
+/**
+ * A random puzzle in the rating range that isn't in `exclude` (puzzles already
+ * seen, latest last). Small sets run out, so failing that it is the closest one
+ * outside the range, and once every puzzle has been seen, one of those again.
+ */
+async getPuzzle(file: string, minRating: number, maxRating: number, theme: string | null, exclude: number[]) : Promise<Result<Puzzle, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_puzzle", { file, minRating, maxRating, theme }) };
+    return { status: "ok", data: await TAURI_INVOKE("get_puzzle", { file, minRating, maxRating, theme, exclude }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -431,6 +436,42 @@ async deletePuzzleDatabase(file: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async estimatePuzzleGeneration(options: GeneratePuzzlesOptions) : Promise<Result<PuzzleGenerationEstimate, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("estimate_puzzle_generation", { options }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Makes the set; stop it with `cancel_analysis(id)`, which keeps the puzzles
+ * found so far. Without a single puzzle no file is written.
+ */
+async generatePuzzles(id: string, options: GeneratePuzzlesOptions) : Promise<Result<PuzzleGenerationStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("generate_puzzles", { id, options }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Finds the game a puzzle made from your games is from: the one of `databases` whose game
+ * with the stored id has the puzzle in it. Where the id isn't stored, or the game has gone,
+ * it looks for the position in `searched`, which takes longer.
+ */
+async findPuzzleGame(file: string, puzzleId: number, databases: string[], searched: string[]) : Promise<Result<PuzzleGame | null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("find_puzzle_game", { file, puzzleId, databases, searched }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async getPuzzleGeneration(id: string) : Promise<PuzzleGenerationStatus | null> {
+    return await TAURI_INVOKE("get_puzzle_generation", { id });
+},
 async startGame(gameId: string, config: GameConfig) : Promise<Result<GameState, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("start_game", { gameId, config }) };
@@ -547,11 +588,24 @@ export type GameMove = { uci: string; san: string; fenAfter: string; clock: bigi
 export type GameMoveEvent = { gameId: string; moves: GameMove[]; fen: string; whiteTime: bigint | null; blackTime: bigint | null }
 export type GameOutcome = "Won" | "Drawn" | "Lost"
 export type GameOverEvent = { gameId: string; result: GameResult; moves: GameMove[] }
-export type GameQuery = { options?: QueryOptions<GameSort> | null; player1?: string | null; player2?: string | null; tournament?: string | null; start_date?: string | null; end_date?: string | null; range1?: [number, number] | null; range2?: [number, number] | null; sides?: Sides | null; outcome?: string | null; position?: PositionQueryJs | null; wanted_result?: string | null }
+export type GameQuery = { options?: QueryOptions<GameSort> | null; player1?: string | null; player2?: string | null; 
+/**
+ * Games any of these people played, with either color.
+ */
+players?: string[] | null; tournament?: string | null; start_date?: string | null; end_date?: string | null; range1?: [number, number] | null; range2?: [number, number] | null; sides?: Sides | null; outcome?: string | null; position?: PositionQueryJs | null; wanted_result?: string | null }
 export type GameResult = { type: "whiteWins"; reason: GameEndReason } | { type: "blackWins"; reason: GameEndReason } | { type: "draw"; reason: DrawReason }
 export type GameSort = "id" | "date" | "whiteElo" | "blackElo" | "averageElo" | "ply_count"
 export type GameState = { gameId: string; status: GameStatus; initialFen: string; moves: GameMove[]; currentFen: string; ply: number; turn: string; whiteTime: bigint | null; blackTime: bigint | null; whitePlayer: string; blackPlayer: string }
 export type GameStatus = "playing" | { finished: { result: GameResult } }
+export type GeneratePuzzlesOptions = { database: string; 
+/**
+ * Whose games to use; empty for everyone's.
+ */
+players: string[]; engine: string; nodes: number; 
+/**
+ * None to go through every game, however many puzzles that gives.
+ */
+maxPuzzles: number | null; output: string }
 export type GoMode = { t: "PlayersTime"; c: PlayersTime } | { t: "Depth"; c: number } | { t: "Time"; c: number } | { t: "Nodes"; c: number } | { t: "Infinite" }
 export type MoveAnalysis = { best: BestMoves[]; novelty: boolean; is_sacrifice: boolean }
 export type MultiGamesResponse = { data: NormalizedGame[]; 
@@ -575,6 +629,30 @@ export type ProgressEvent = { id: string; progress: number; finished: boolean }
 export type ProgressItem = { id: string; progress: number; finished: boolean }
 export type Puzzle = { id: number; fen: string; moves: string; rating: number; rating_deviation: number; popularity: number; nb_plays: number }
 export type PuzzleDatabaseInfo = { title: string; description: string; puzzleCount: number; storageSize: bigint; path: string }
+/**
+ * The game a puzzle was made from, and where in it.
+ */
+export type PuzzleGame = { database: string; game: NormalizedGame; 
+/**
+ * Moves played by either side before the mistake the puzzle starts with.
+ */
+ply: number }
+/**
+ * What making a set would take. For any `nodes` from 10k to 5M:
+ * 
+ * ```text
+ * positions needed = min(positions, puzzles * 1000 / puzzlesPerThousandPositions)
+ * seconds          = positions needed * (nodes / nodesPerSecond + overheadMs / 1000)
+ * ```
+ * 
+ * `nodesPerSecond` is therefore not the engine's raw speed: it is the speed of
+ * all workers together divided by the searches of `nodes` nodes an average
+ * position ends up costing (a tenth for the scan, plus its share of checking
+ * candidates). Everything that doesn't grow with `nodes` is in `overheadMs`:
+ * the fixed part of each search, talking to the engine, and rating puzzles.
+ */
+export type PuzzleGenerationEstimate = { games: number; positions: number; workers: number; nodesPerSecond: number; overheadMs: number; puzzlesPerThousandPositions: number }
+export type PuzzleGenerationStatus = { positionsDone: number; positionsTotal: number; puzzlesFound: number; secondsLeft: number | null; finished: boolean; cancelled: boolean }
 export type QueryOptions<SortT> = { skipCount: boolean; page?: number | null; pageSize?: number | null; sort: SortT; direction: SortDirection }
 export type QueryResponse<T> = { data: T; count: number | null }
 export type Score = { value: ScoreValue; 

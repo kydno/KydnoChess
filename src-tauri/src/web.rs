@@ -24,7 +24,7 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
         Path, Query,
     },
-    http::{HeaderMap, Method, Request, StatusCode},
+    http::{HeaderMap, HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{any, get, post},
@@ -92,11 +92,7 @@ pub fn spawn(app: AppHandle) {
         clients: Arc::new(AtomicUsize::new(0)),
     };
     tauri::async_runtime::spawn(async move {
-        let port: u16 = std::env::var("EN_CROISSANT_WEB_PORT")
-            .ok()
-            .and_then(|p| p.parse().ok())
-            .unwrap_or(1422);
-        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        let addr = SocketAddr::from(([127, 0, 0, 1], backend_port()));
         let router = Router::new()
             .route("/api/invoke/:cmd", post(invoke))
             .route("/api/ws", get(ws))
@@ -119,11 +115,38 @@ pub fn spawn(app: AppHandle) {
     });
 }
 
-/// Only accept requests addressed to localhost (blocks DNS rebinding), refuse
-/// requests browsers mark as cross-site, require
-/// a custom header on non-GET requests (forces a CORS preflight, which we never
-/// answer, so other websites can't drive this server) and a localhost Origin
-/// on WebSocket upgrades.
+fn port_from_env(name: &str, default: u16) -> u16 {
+    std::env::var(name)
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(default)
+}
+
+/// Port of this server.
+fn backend_port() -> u16 {
+    port_from_env("EN_CROISSANT_WEB_PORT", 1422)
+}
+
+/// Port Vite serves the app on.
+fn frontend_port() -> u16 {
+    port_from_env("EN_CROISSANT_FRONTEND_PORT", 1420)
+}
+
+/// Whether a page's origin is the app itself, not something else on this machine.
+fn is_app_origin(origin: &str, ports: [u16; 2]) -> bool {
+    ["http://localhost:", "http://127.0.0.1:"]
+        .iter()
+        .find_map(|prefix| origin.strip_prefix(prefix))
+        .and_then(|port| port.parse::<u16>().ok())
+        .is_some_and(|port| ports.contains(&port))
+}
+
+/// Only accept requests addressed to localhost (blocks DNS rebinding) and, where the
+/// browser names an Origin, from the app's own pages. Refuse requests browsers mark as
+/// cross-site or as opening a page: nothing here is a page, and one would run with the
+/// app's rights. Require a custom header on everything but plain reads (it forces a CORS
+/// preflight, which we never answer, so other websites can't drive this server) and on
+/// the proxy, which hands back what other websites send.
 async fn guard<B>(req: Request<B>, next: Next<B>) -> Response {
     let headers = req.headers();
     let host = headers
@@ -135,11 +158,7 @@ async fn guard<B>(req: Request<B>, next: Next<B>) -> Response {
         return (StatusCode::FORBIDDEN, "bad host").into_response();
     }
     if let Some(origin) = headers.get("origin").and_then(|o| o.to_str().ok()) {
-        let ok = origin.starts_with("http://localhost:")
-            || origin.starts_with("http://127.0.0.1:")
-            || origin == "http://localhost"
-            || origin == "http://127.0.0.1";
-        if !ok {
+        if !is_app_origin(origin, [frontend_port(), backend_port()]) {
             return (StatusCode::FORBIDDEN, "bad origin").into_response();
         }
     }
@@ -152,11 +171,30 @@ async fn guard<B>(req: Request<B>, next: Next<B>) -> Response {
     {
         return (StatusCode::FORBIDDEN, "cross-site request").into_response();
     }
-    let is_ws = req.uri().path() == "/api/ws";
-    if req.method() != Method::GET && !is_ws && headers.get("x-kydnochess").is_none() {
+    if headers
+        .get("sec-fetch-mode")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.eq_ignore_ascii_case("navigate"))
+    {
+        return (StatusCode::FORBIDDEN, "not a page").into_response();
+    }
+    let path = req.uri().path();
+    let is_plain_read = req.method() == Method::GET && path != "/api/proxy";
+    if !is_plain_read && path != "/api/ws" && headers.get("x-kydnochess").is_none() {
         return (StatusCode::FORBIDDEN, "missing x-kydnochess header").into_response();
     }
-    next.run(req).await
+    let mut response = next.run(req).await;
+    // For browsers that don't say they are opening a page: it can't run scripts as the app.
+    let headers = response.headers_mut();
+    headers.insert(
+        "content-security-policy",
+        HeaderValue::from_static("sandbox"),
+    );
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    response
 }
 
 // ---------------------------------------------------------------------------
@@ -239,6 +277,7 @@ async fn dispatch(app: AppHandle, cmd: String, a: Value) -> Result<Json<Value>, 
         "memory_size" => ok(memory_size()),
         "get_puzzle" => res(puzzle::get_puzzle(
             arg(a, "file")?, arg(a, "minRating")?, arg(a, "maxRating")?, arg(a, "theme")?,
+            arg::<Option<_>>(a, "exclude")?.unwrap_or_default(),
         )),
         "search_opening_name" => res(opening::search_opening_name(arg(a, "query")?).await),
         "get_opening_from_fen" => res(opening::get_opening_from_fen(&arg::<String>(a, "fen")?)),
@@ -307,6 +346,16 @@ async fn dispatch(app: AppHandle, cmd: String, a: Value) -> Result<Json<Value>, 
         "get_puzzle_themes" => res(puzzle::get_puzzle_themes(arg(a, "file")?)),
         "get_themes_for_puzzle" => res(puzzle::get_themes_for_puzzle(arg(a, "file")?, arg(a, "puzzleId")?)),
         "delete_puzzle_database" => res(puzzle::delete_puzzle_database(arg(a, "file")?)),
+        "estimate_puzzle_generation" => res(puzzle_generate::estimate_puzzle_generation(
+            arg(a, "options")?, app.clone(),
+        ).await),
+        "generate_puzzles" => res(puzzle_generate::generate_puzzles(
+            arg(a, "id")?, arg(a, "options")?, app.clone(),
+        ).await),
+        "find_puzzle_game" => res(puzzle_generate::find_puzzle_game(
+            arg(a, "file")?, arg(a, "puzzleId")?, arg(a, "databases")?, arg(a, "searched")?, app.clone(),
+        ).await),
+        "get_puzzle_generation" => ok(puzzle_generate::get_puzzle_generation(arg(a, "id")?)),
         "start_game" => res(game::start_game(arg(a, "gameId")?, arg(a, "config")?, app.clone(), st()).await),
         "get_game_state" => res(game::get_game_state(arg(a, "gameId")?, st()).await),
         "make_game_move" => res(game::make_game_move(arg(a, "gameId")?, arg(a, "uci")?, app.clone(), st()).await),
@@ -346,6 +395,10 @@ async fn ws(Extension(ctx): Extension<Ctx>, upgrade: WebSocketUpgrade) -> Respon
 async fn stop_all_engines(app: &AppHandle) {
     let state = app.state::<crate::AppState>();
     for flag in state.analysis_cancel_flags.iter() {
+        // Making puzzles can take hours, so it carries on without a tab.
+        if crate::puzzle_generate::is_generating(flag.key()) {
+            continue;
+        }
         flag.value().store(true, Ordering::SeqCst);
     }
     let running = state.engine_processes.len();
@@ -887,3 +940,51 @@ async fn proxy(
         .unwrap_or_else(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response())
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_app_is_a_trusted_origin() {
+        let trusted = |origin| is_app_origin(origin, [1420, 1422]);
+        assert!(trusted("http://localhost:1420"));
+        assert!(trusted("http://127.0.0.1:1422"));
+        for origin in [
+            "http://localhost:3000",
+            "http://localhost",
+            "http://localhost:1420.evil.example",
+            "https://evil.example",
+            "null",
+        ] {
+            assert!(!trusted(origin), "{origin}");
+        }
+    }
+
+    #[tokio::test]
+    async fn guard_refuses_pages_and_bare_proxy_calls() {
+        let app = Router::new()
+            .route("/api/proxy", any(|| async { "remote" }))
+            .route("/api/env", get(|| async { "env" }))
+            .layer(middleware::from_fn(guard));
+        let server =
+            axum::Server::bind(&([127, 0, 0, 1], 0).into()).serve(app.into_make_service());
+        let address = server.local_addr();
+        tokio::spawn(server);
+        let status = |path: &'static str, extra: &'static [(&'static str, &'static str)]| async move {
+            let mut request = reqwest::Client::new().get(format!("http://{address}{path}"));
+            for (name, value) in extra {
+                request = request.header(*name, *value);
+            }
+            request.send().await.unwrap().status().as_u16()
+        };
+        assert_eq!(status("/api/env", &[]).await, 200);
+        assert_eq!(status("/api/proxy", &[("x-kydnochess", "1")]).await, 200);
+        // A link to the proxy in somebody's PGN, or in a mail.
+        assert_eq!(status("/api/proxy", &[]).await, 403);
+        assert_eq!(status("/api/env", &[("sec-fetch-mode", "navigate")]).await, 403);
+        assert_eq!(status("/api/env", &[("sec-fetch-site", "cross-site")]).await, 403);
+        let other_app = &[("origin", "http://localhost:3000")];
+        assert_eq!(status("/api/env", other_app).await, 403);
+    }
+}

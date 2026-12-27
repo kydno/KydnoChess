@@ -23,7 +23,15 @@ import { makeSquare, makeUci, parseUci } from "chessops";
 import equal from "fast-deep-equal";
 import { INITIAL_FEN } from "chessops/fen";
 import { useAtom, useAtomValue, useStore as useJotaiStore } from "jotai";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { match } from "ts-pattern";
 import { useStore } from "zustand";
@@ -58,10 +66,20 @@ import {
   gamePlayer1SettingsAtom,
   gamePlayer2SettingsAtom,
   gameSameTimeControlAtom,
+  gameStateFamily,
   tabsAtom,
 } from "@/state/atoms";
 import { engineDefaultsAtom } from "@/state/engineDefaults";
-import { preAnalysisRequestedFamily, preAnalysisStoppedFamily } from "@/state/preAnalysis";
+import {
+  analysedByFamily,
+  engineBestFamily,
+  gameStartPlyFamily,
+  preAnalysisRequestedFamily,
+  preAnalysisStoppedFamily,
+  reviewLossesAtom,
+} from "@/state/preAnalysis";
+import { lastOpponentAtom } from "@/state/lastOpponent";
+import { shouldReviewLoss } from "@/utils/autoReview";
 import { positionFromFen } from "@/utils/chessops";
 import type { LocalEngine } from "@/utils/engines";
 import type { GameHeaders } from "@/utils/treeReducer";
@@ -82,6 +100,9 @@ function gameResultToOutcome(result: GameResult): Outcome {
   if (result.type === "blackWins") return "0-1";
   return "1/2-1/2";
 }
+
+/** How long the final position stays up before the review of a lost game opens. */
+const REVIEW_DELAY_MS = 2000;
 
 type BackendMove = { uci: string; clock: number | null };
 
@@ -320,17 +341,49 @@ function BoardGame() {
     jotai.set(linkTabToRecentGameAtom, activeTab, key);
   }, [gameState, gameId, activeTab, store, jotai]);
 
-  function changeToAnalysisMode() {
-    // One click: a finished game goes straight into its Game Review (the same as
-    // pressing "Analyze game" there). A game still in progress just opens analysis.
-    if (activeTab && gameState === "gameOver") {
-      jotai.set(preAnalysisStoppedFamily(activeTab), false);
-      jotai.set(preAnalysisRequestedFamily(activeTab), true);
-    }
-    setTabs((prev) =>
-      prev.map((tab) => (tab.value === activeTab ? { ...tab, type: "analysis" } : tab)),
-    );
-  }
+  const openAnalysis = useCallback(
+    (tabId: string | null) => {
+      // One click: a finished game goes straight into its Game Review (the same as
+      // pressing "Analyze game" there). A game still in progress just opens analysis.
+      if (!jotai.get(tabsAtom).some((tab) => tab.value === tabId && tab.type === "play")) return;
+      if (tabId && jotai.get(gameStateFamily(tabId)) === "gameOver") {
+        // Every position is evaluated by the analysis engine, whatever was used in the game.
+        store.getState().clearMainlineScores();
+        jotai.set(engineBestFamily(tabId), {});
+        jotai.set(analysedByFamily(tabId), null);
+        jotai.set(preAnalysisStoppedFamily(tabId), false);
+        jotai.set(preAnalysisRequestedFamily(tabId), true);
+      }
+      setTabs((prev) =>
+        prev.map((tab) =>
+          tab.value === tabId && tab.type === "play" ? { ...tab, type: "analysis" } : tab,
+        ),
+      );
+    },
+    [jotai, setTabs, store],
+  );
+
+  const [reviewPending, setReviewPending] = useState(false);
+
+  /** Call as the game ends: opens the review by itself if you lost (Settings → Engine Defaults). */
+  const reviewLoss = useEffectEvent((result: GameResult, moves: unknown[]) => {
+    if (!activeTab || !isPlayerVsEngine || !jotai.get(reviewLossesAtom)) return;
+    const isLoss = shouldReviewLoss({
+      result,
+      player: players.white.type === "human" ? "white" : "black",
+      firstTurn: positionFromFen(root.fen)[0]?.turn ?? "white",
+      startPly: jotai.get(gameStartPlyFamily(activeTab)),
+      plies: moves.length,
+    });
+    if (!isLoss) return;
+    setReviewPending(true);
+    // Not cancelled by looking at another tab: the review is then ready on coming back.
+    setTimeout(() => {
+      setReviewPending(false);
+      // A new game may have been started in the meantime.
+      if (jotai.get(gameStateFamily(activeTab)) === "gameOver") openAnalysis(activeTab);
+    }, REVIEW_DELAY_MS);
+  });
 
   const [pos, error] = useMemo(() => {
     let node = root;
@@ -451,6 +504,15 @@ function BoardGame() {
     try {
       const result = await commands.startGame(newGameId, config);
       const state = unwrap(result);
+      if (activeTab) jotai.set(gameStartPlyFamily(activeTab), state.moves.length);
+      for (const p of [player1Settings, player2Settings]) {
+        if (p.type !== "engine" || !p.engine) continue;
+        jotai.set(lastOpponentAtom, {
+          engineId: p.engine.id,
+          go: p.go,
+          settings: p.engineSettings,
+        });
+      }
 
       setWhiteTime(state.whiteTime !== null ? Number(state.whiteTime) : null);
       setBlackTime(state.blackTime !== null ? Number(state.blackTime) : null);
@@ -630,6 +692,7 @@ function BoardGame() {
 
       setGameState("gameOver");
       setResult(gameResultToOutcome(payload.result));
+      reviewLoss(payload.result, payload.moves);
     });
 
     return () => {
@@ -658,6 +721,7 @@ function BoardGame() {
             setGameState("gameOver");
             if (typeof state.status === "object" && "finished" in state.status) {
               setResult(gameResultToOutcome(state.status.finished.result));
+              reviewLoss(state.status.finished.result, state.moves);
             }
           }
         }
@@ -997,10 +1061,10 @@ function BoardGame() {
                     )}
                     <Button
                       variant="default"
-                      onClick={() => changeToAnalysisMode()}
+                      onClick={() => openAnalysis(activeTab)}
                       leftSection={<IconZoomCheck />}
                     >
-                      Analyze
+                      {reviewPending && gameState === "gameOver" ? "Opening review…" : "Analyze"}
                     </Button>
                   </Group>
                 </Stack>

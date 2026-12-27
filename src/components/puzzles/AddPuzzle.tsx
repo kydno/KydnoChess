@@ -29,7 +29,7 @@ function AddPuzzle({
   );
 
   return (
-    <Modal opened={opened} onClose={() => setOpened(false)} title={t("Databases.Add.Title")}>
+    <Modal opened={opened} onClose={() => setOpened(false)} title={t("Puzzle.AddDataset")}>
       <ScrollArea.Autosize mah={500} offsetScrollbars>
         <Stack>
           {dbs?.map((db, i) => (

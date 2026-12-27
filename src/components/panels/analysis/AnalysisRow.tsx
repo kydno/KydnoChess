@@ -135,7 +135,7 @@ function AnalysisRow({
               <CopyButton value={engineOutput} timeout={2000}>
                 {({ copied, copy }) => (
                   <Tooltip
-                    label={copied ? t("Common.Copied") : t("Menu.Edit.Copy")}
+                    label={copied ? t("Common.Copied") : t("Common.Copy")}
                     withArrow
                     position="right"
                   >
@@ -143,7 +143,7 @@ function AnalysisRow({
                       color={copied ? "teal" : undefined}
                       variant="subtle"
                       onClick={copy}
-                      aria-label={copied ? t("Common.Copied") : t("Menu.Edit.Copy")}
+                      aria-label={copied ? t("Common.Copied") : t("Common.Copy")}
                     >
                       {copied ? (
                         <IconCheck style={{ width: rem(16) }} />

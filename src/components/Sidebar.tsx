@@ -3,7 +3,6 @@ import { AppShellSection, Stack, Tooltip } from "@mantine/core";
 import {
   type Icon,
   IconChess,
-  IconCpu,
   IconDatabase,
   IconFiles,
   IconSettings,
@@ -52,7 +51,6 @@ const linksdata = [
     label: "Databases",
     url: "/databases",
   },
-  { icon: IconCpu, label: "Engines", url: "/engines" },
 ];
 
 export function SideBar() {

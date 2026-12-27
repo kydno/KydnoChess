@@ -255,8 +255,7 @@ const DATABASE_CACHE_KEYS = [
 export async function refreshDatabaseCaches() {
     await mutateSWR(
         (key) =>
-            key === "databases" ||
-            (Array.isArray(key) && DATABASE_CACHE_KEYS.includes(key[0])),
+            key === "databases" || (Array.isArray(key) && DATABASE_CACHE_KEYS.includes(key[0])),
         undefined,
         { revalidate: true },
     );

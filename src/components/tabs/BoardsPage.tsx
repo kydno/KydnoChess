@@ -354,6 +354,46 @@ function withTallTopRight(node: MosaicNode<ViewId>): MosaicNode<ViewId> {
   };
 }
 
+function isRightColumn(node: MosaicNode<ViewId>): boolean {
+  return (
+    typeof node !== "string" &&
+    node.direction === "column" &&
+    node.first === "topRight" &&
+    node.second === "bottomRight"
+  );
+}
+
+function findRightColumn(node: MosaicNode<ViewId>): MosaicNode<ViewId> | null {
+  if (typeof node === "string") return null;
+  if (isRightColumn(node)) return node;
+  return findRightColumn(node.first) ?? findRightColumn(node.second);
+}
+
+/** Turns the right column into one pane, so puzzles can size its boxes to their contents. */
+function mergeRightColumn(node: MosaicNode<ViewId>): MosaicNode<ViewId> {
+  if (typeof node === "string") return node;
+  if (isRightColumn(node)) return "topRight";
+  return {
+    ...node,
+    first: mergeRightColumn(node.first),
+    second: mergeRightColumn(node.second),
+  };
+}
+
+/** Undoes `mergeRightColumn`, putting the saved right column back. */
+function restoreRightColumn(
+  node: MosaicNode<ViewId>,
+  rightColumn: MosaicNode<ViewId>,
+): MosaicNode<ViewId> {
+  if (node === "topRight") return rightColumn;
+  if (typeof node === "string") return node;
+  return {
+    ...node,
+    first: restoreRightColumn(node.first, rightColumn),
+    second: restoreRightColumn(node.second, rightColumn),
+  };
+}
+
 function TabSwitch({ tab }: { tab: Tab }) {
   const { ref: containerRef, width } = useElementSize();
   const setIsCompactLayout = useSetAtom(isCompactLayoutAtom);
@@ -375,19 +415,27 @@ function TabSwitch({ tab }: { tab: Tab }) {
   // scrolling inside half of it. The saved layout comes back once the game starts.
   const gameState = useAtomValue(gameStateFamily(tab.value));
   const settingUp = tab.type === "play" && gameState === "settingUp";
-  const currentLayoutNode = settingUp ? withTallTopRight(savedLayoutNode) : savedLayoutNode;
+  const isPuzzles = tab.type === "puzzles";
+  const currentLayoutNode = settingUp
+    ? withTallTopRight(savedLayoutNode)
+    : isPuzzles
+      ? mergeRightColumn(savedLayoutNode)
+      : savedLayoutNode;
 
   const handleLayoutChange = useCallback(
-    (currentNode: MosaicNode<ViewId> | null) => {
+    (node: MosaicNode<ViewId> | null) => {
       // Layout tweaks made during game setup are temporary; don't save them.
       if (settingUp) return;
+      // The saved layout is shared with the other tabs, which need both right panes.
+      const rightColumn = isPuzzles ? findRightColumn(savedLayoutNode) : null;
+      const currentNode = node && rightColumn ? restoreRightColumn(node, rightColumn) : node;
       if (isCompact) {
         setCompactWindowsState({ currentNode });
       } else {
         setWindowsState({ currentNode });
       }
     },
-    [isCompact, settingUp, setCompactWindowsState, setWindowsState],
+    [isCompact, isPuzzles, savedLayoutNode, settingUp, setCompactWindowsState, setWindowsState],
   );
 
   return (

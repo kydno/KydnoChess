@@ -52,9 +52,7 @@ fn matching_ids(db: &Connection, query: &GameQuery) -> Result<Vec<i32>, Error> {
     } else {
         clauses.join(" AND ")
     };
-    let mut stmt = db.prepare(&format!(
-        "SELECT id FROM games WHERE {filter} ORDER BY id"
-    ))?;
+    let mut stmt = db.prepare(&format!("SELECT id FROM games WHERE {filter} ORDER BY id"))?;
     let ids = stmt
         .query_map([], |row| row.get(0))?
         .collect::<Result<Vec<_>, _>>()?;
@@ -277,6 +275,14 @@ mod tests {
         assert_eq!(matching_ids(&db, &query).unwrap(), vec![1]);
         query.player1 = Some("Nobody's name".into());
         assert!(matching_ids(&db, &query).unwrap().is_empty());
+
+        let players = |names: &[&str]| GameQuery {
+            players: Some(names.iter().map(|name| name.to_string()).collect()),
+            ..GameQuery::default()
+        };
+        let several = players(&["Second", "Nobody's name", "First"]);
+        assert_eq!(matching_ids(&db, &several).unwrap(), vec![0, 1]);
+        assert_eq!(matching_ids(&db, &players(&[])).unwrap(), vec![0, 1, 2]);
     }
 
     #[test]

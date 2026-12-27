@@ -20,13 +20,15 @@ import { Fragment, useContext, useEffect, useMemo, useRef, useState } from "reac
 import { useStore } from "zustand";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { useOpenPlayerInDatabase } from "@/components/databases/useOpenPlayerInDatabase";
+import { estimatePlayedElo } from "@/utils/playedElo";
 import { computeReview, MOVE_CLASSES, type MoveClass } from "@/utils/review";
 import AnalysedWith from "./AnalysedWith";
 import EvalGraph from "./EvalGraph";
-import { useReviewExtras } from "./useReviewExtras";
+import PlayedLikeRow, { playedEloContext, ScoreBox } from "./PlayedLikeRow";
+import { useBookPliesReady, useReviewExtras } from "./useReviewExtras";
 import { useAtomValue } from "jotai";
 import { activeTabAtom } from "@/state/atoms";
-import { preAnalysisRunningFamily } from "@/state/preAnalysis";
+import { playedLikeScaleAtom, preAnalysisRunningFamily } from "@/state/preAnalysis";
 
 export function ClassBadge({ cls, size = 22 }: { cls: MoveClass; size?: number }) {
   const info = MOVE_CLASSES.find((m) => m.key === cls)!;
@@ -66,22 +68,7 @@ export function ClassBadge({ cls, size = 22 }: { cls: MoveClass; size?: number }
 }
 
 function AccuracyBox({ value, light }: { value: number | null; light: boolean }) {
-  return (
-    <Box
-      w={72}
-      py={6}
-      style={{
-        borderRadius: 6,
-        textAlign: "center",
-        fontWeight: 700,
-        fontSize: "1.15rem",
-        background: light ? "#f8f8f8" : "#3a3733",
-        color: light ? "#262421" : "#f8f8f8",
-      }}
-    >
-      {value == null ? "–" : value.toFixed(1)}
-    </Box>
-  );
+  return <ScoreBox light={light}>{value == null ? "–" : value.toFixed(1)}</ScoreBox>;
 }
 
 /**
@@ -182,6 +169,17 @@ export default function GameReview() {
   const activeTab = useAtomValue(activeTabAtom) ?? "";
   const analysing = useAtomValue(preAnalysisRunningFamily(activeTab));
   const timeLeft = useTimeLeft(review.scoredMoves, review.totalMoves, analysing);
+  // Only from a finished analysis: "Analyze again" can run with every move already
+  // scored, and the estimate would jump around as the engine's top moves come in.
+  const bookReady = useBookPliesReady();
+  const analysed = !analysing && review.scoredMoves === review.totalMoves;
+  const scale = useAtomValue(playedLikeScaleAtom);
+  const playedLike = useMemo(() => {
+    if (!analysed || !bookReady) return null;
+    const estimate = (color: "white" | "black") =>
+      estimatePlayedElo(root, color, { ...playedEloContext(headers, extras, color), scale });
+    return { white: estimate("white"), black: estimate("black") };
+  }, [analysed, bookReady, root, headers, extras, scale]);
 
   // Jump to that player's next move of this class after the one you're on
   // (wrapping round to the first), so repeated clicks step through them.
@@ -287,6 +285,11 @@ export default function GameReview() {
             })}
           </Group>
         ))}
+
+        <Divider />
+
+        {/* TODO: drop `built` once estimatePlayedElo beats guessing on chess.com games. */}
+        <PlayedLikeRow estimates={playedLike} analysed={analysed} built={false} />
       </Stack>
     </Paper>
   );
