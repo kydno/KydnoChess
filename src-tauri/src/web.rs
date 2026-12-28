@@ -355,6 +355,9 @@ async fn dispatch(app: AppHandle, cmd: String, a: Value) -> Result<Json<Value>, 
         "find_puzzle_game" => res(puzzle_generate::find_puzzle_game(
             arg(a, "file")?, arg(a, "puzzleId")?, arg(a, "databases")?, arg(a, "searched")?, app.clone(),
         ).await),
+        "quick_evals" => res(crate::quick_evals::quick_evals(
+            arg(a, "engine")?, arg(a, "fen")?, arg(a, "moves")?, app.clone(),
+        ).await),
         "get_puzzle_generation" => ok(puzzle_generate::get_puzzle_generation(arg(a, "id")?)),
         "start_game" => res(game::start_game(arg(a, "gameId")?, arg(a, "config")?, app.clone(), st()).await),
         "get_game_state" => res(game::get_game_state(arg(a, "gameId")?, st()).await),

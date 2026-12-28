@@ -76,27 +76,28 @@ function Estimate({
 
 /** Last row of the Game Review: the rating each player performed like in this game. */
 export default function PlayedLikeRow({
-  estimates: given,
+  estimates,
   analysed,
-  built = true,
+  failed = false,
 }: {
   /** `null` until there is a finished analysis to estimate from. */
   estimates: Record<"white" | "black", PlayedElo | null> | null;
   /** Whether every move has been analysed (and no analysis is running). */
   analysed: boolean;
-  /** `false` while the rating model isn't good enough to show: hides every number. */
-  built?: boolean;
+  /** The estimate's own quick analysis didn't work. */
+  failed?: boolean;
 }) {
-  const estimates = built ? given : null;
   const tooFewMoves = estimates !== null;
   const scale = estimates?.white?.scale ?? estimates?.black?.scale;
-  const caption = !built
-    ? "Still being built"
-    : !analysed
-      ? "Needs the full analysis"
-      : scale
-        ? `${SCALE_LABEL[scale]} rating estimate`
-        : null;
+  const caption = !analysed
+    ? "Needs the full analysis"
+    : failed
+      ? "Couldn't run Stockfish"
+      : !estimates
+        ? "Estimating…"
+        : scale
+          ? `${SCALE_LABEL[scale]} rating estimate`
+          : null;
 
   return (
     <Group wrap="nowrap" gap="xs" align="flex-start">
@@ -107,7 +108,7 @@ export default function PlayedLikeRow({
           events={{ hover: true, focus: true, touch: true }}
           label={`The rating each player performed like, estimated from the engine's view of this one game's moves${
             scale ? `, on the ${SCALE_LABEL[scale]} scale` : ""
-          }. One game says little, so the likely range is below each number. The players' actual ratings aren't used.`}
+          }. One game says little: the likely range is below each number, and strong players often come out too low. The players' actual ratings aren't used.`}
         >
           <Group gap={4} wrap="nowrap" w="fit-content" maw="100%" tabIndex={0}>
             <Text fw={600}>Played like</Text>

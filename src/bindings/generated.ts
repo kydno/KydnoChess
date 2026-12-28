@@ -469,6 +469,19 @@ async findPuzzleGame(file: string, puzzleId: number, databases: string[], search
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * White's eval of the start position and of the position after each move, from
+ * Stockfish; `null` where the game is over. `engine` is only used when the installed
+ * Stockfish can't be found, and only if it is one.
+ */
+async quickEvals(engine: string, fen: string, moves: string[]) : Promise<Result<(Score | null)[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("quick_evals", { engine, fen, moves }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getPuzzleGeneration(id: string) : Promise<PuzzleGenerationStatus | null> {
     return await TAURI_INVOKE("get_puzzle_generation", { id });
 },

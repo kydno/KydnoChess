@@ -1,4 +1,4 @@
-import type { Chess, Color, Move } from "chessops";
+import { type Chess, type Color, makeUci, type Move } from "chessops";
 import type { Score } from "@/bindings";
 import { positionFromFen } from "./chessops";
 import model from "./playedEloModel.json";
@@ -171,23 +171,21 @@ const gameInputs = (moves: number, pace: number) => [
 ];
 
 /*
- * The model (playedEloModel.json) has two parts.
+ * The model (playedEloModel.json).
  *
- * 1. A small neural network looks at every move of the player on its own,
- *    averages what it saw over the game and turns that into a raw reading.
- *    Trained on 107,000 rated Lichess games with server evals (November 2026),
- *    weighted so that ratings from 500 to 2500 count about equally, and games
- *    between players of different strength count more: otherwise it would guess
- *    a player's level from how well the opponent played. It was also trained
- *    never to rate the same game lower when some of the player's errors are
- *    taken out.
- * 2. That reading is noisy and pulled towards the middle, so `ratingPosterior`
- *    asks the reverse question: which ratings usually give this reading, in a
- *    game this long and this fast? `expected` and `logVariance` describe the
- *    readings per rating, fitted on Lichess games the network never saw.
+ * A small neural network looks at every move of the player on its own, averages
+ * what it saw over the game and turns that into a raw reading. Trained on
+ * 107,000 rated Lichess games with server evals (November 2026), weighted so
+ * that ratings from 500 to 2500 count about equally, and games between players
+ * of different strength count more: otherwise it would guess a player's level
+ * from how well the opponent played. It was also trained never to rate the same
+ * game lower when some of the player's errors are taken out.
  *
- * It uses only evals before and after each move, so it doesn't depend on
- * MultiPV data or book lookups, and barely on the number of nodes.
+ * Each site then has its own way to get from that reading to a rating:
+ * `chessComEstimate` and `lichessEstimate`.
+ *
+ * The evals must come from the same kind of analysis as in training, or the
+ * chess.com estimates shift: see PLAYED_ELO_ANALYSIS.
  */
 type Dense = { inputs: number; outputs: number; start: number };
 
@@ -217,8 +215,14 @@ function dense({ inputs, outputs, start }: Dense, x: number[], activate: boolean
     return out;
 }
 
-/** The network's raw reading of a player's moves and the log of its own error estimate. */
-function readMoves(moves: MoveFacts[], pace: number): { reading: number; logError: number } {
+type Reading = {
+    /** Rough Lichess rating, as (rating - 1500) / 500. */
+    reading: number;
+    /** Log of the network's own error estimate. */
+    logError: number;
+};
+
+function readMoves(moves: MoveFacts[], pace: number): Reading {
     const [first, second, third, last] = LAYERS;
     const pooled = new Array<number>(H2).fill(0);
     for (const m of moves) {
@@ -230,67 +234,74 @@ function readMoves(moves: MoveFacts[], pace: number): { reading: number; logErro
     return { reading, logError: clamp(logError, -3, 1.5) };
 }
 
-/**
- * [chess.com rating, points a Lichess rating is higher]. The 290 comes from
- * matching 166 chess.com games (players rated 100 to 800) with Lichess games of
- * the same quality; it fits bullet and blitz, rapid was too noisy to tell. The
- * gap closing towards 2500 is an assumption: there was no data to check it.
- */
-const LICHESS_GAP = [
-    [1200, 290],
-    [2000, 140],
-    [2500, 0],
-];
+const dot = (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i], 0);
 
-function toLichess(chesscom: number): number {
-    let [prevRating, prevGap] = LICHESS_GAP[0];
-    if (chesscom <= prevRating) return chesscom + prevGap;
-    for (const [rating, gap] of LICHESS_GAP) {
-        if (chesscom <= rating) {
-            const t = (chesscom - prevRating) / (rating - prevRating);
-            return chesscom + prevGap + t * (gap - prevGap);
-        }
-        [prevRating, prevGap] = [rating, gap];
-    }
-    return chesscom + prevGap;
+/** An estimate with the range that holds the real rating about two times in three. */
+type Estimate = { elo: number; low: number; high: number };
+
+/** `min` and `max` only bound the answer. */
+const BOUNDS: Record<RatingScaleName, { min: number; max: number }> = {
+    "chess.com": { min: 100, max: 2600 },
+    lichess: { min: 400, max: 2700 },
+};
+
+/** Straight lines between the points of `model.chesscom.range`. */
+function rangeAt(elo: number): { low: number; high: number } {
+    const points = model.chesscom.range;
+    const next = points.findIndex((p) => elo <= p.elo);
+    if (next === 0) return points[0];
+    if (next === -1) return points[points.length - 1];
+    const [a, b] = [points[next - 1], points[next]];
+    const t = (elo - a.elo) / (b.elo - a.elo);
+    return { low: a.low + t * (b.low - a.low), high: a.high + t * (b.high - a.high) };
 }
 
-type Scale = {
-    min: number;
-    max: number;
-    /** How common a rating is before looking at the game. Kept broad on purpose. */
-    prior: (rating: number) => number;
-    toLichess: (rating: number) => number;
-};
-
 /**
- * `min` and `max` only bound the answer. Checked on real games: Lichess 500 to
- * 2600; chess.com 100 to about 650, above that it relies on `toLichess`.
+ * chess.com: the average rating of players whose games look like this one,
+ * fitted on games of random chess.com players. One game says little, so the
+ * answer leans towards the usual ratings: strong players come out too low and
+ * beginners too high, but on average it is right in bullet, blitz and rapid.
  */
-const SCALES: Record<RatingScaleName, Scale> = {
-    // chess.com starts at 100 and has fewer players the higher you go.
-    "chess.com": { min: 100, max: 2600, prior: (r) => Math.exp(-r / 800), toLichess },
-    lichess: {
-        min: 400,
-        max: 2700,
-        prior: (r) => Math.exp(-0.5 * ((r - 1500) / 600) ** 2) + 0.05,
-        toLichess: (r) => r,
-    },
-};
+function chessComEstimate(moves: MoveFacts[], seconds: number): Estimate {
+    const { reading } = readMoves(moves, paceOf(seconds));
+    const length = Math.log(moves.length) - 3.3;
+    const elo = Math.exp(
+        dot(model.chesscom.weights, [
+            1,
+            seconds < 180 ? 1 : 0, // bullet
+            seconds >= 600 ? 1 : 0, // rapid
+            reading,
+            length,
+            reading * reading,
+            reading * length,
+        ]),
+    );
+    const { min, max } = BOUNDS["chess.com"];
+    const bounded = clamp(elo, min, max);
+    const { low, high } = rangeAt(bounded);
+    return { elo: bounded, low: bounded * low, high: bounded * high };
+}
 
 const GRID_STEP = 20;
 
-const dot = (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i], 0);
+/** How common a Lichess rating is before looking at the game. Kept broad on purpose. */
+const lichessPrior = (rating: number) => Math.exp(-0.5 * ((rating - 1500) / 600) ** 2) + 0.05;
 
-/** Probability of each rating on the scale's grid, given a player's moves. */
-function ratingPosterior(moves: MoveFacts[], pace: number, scale: Scale): number[] {
+/**
+ * Probability of each Lichess rating on the grid, given a player's moves. Asks
+ * which ratings usually give this reading, in a game this long and this fast:
+ * `expected` and `logVariance` describe the readings per rating, fitted on
+ * Lichess games the network never saw. Checked on ratings from 500 to 2600.
+ */
+function lichessPosterior(moves: MoveFacts[], pace: number): number[] {
+    const { min, max } = BOUNDS.lichess;
     const { reading, logError } = readMoves(moves, pace);
     const n = moves.length;
     const length = Math.log(n) - 3.3;
     const p: number[] = [];
-    for (let rating = scale.min; rating <= scale.max; rating += GRID_STEP) {
-        const z = (scale.toLichess(rating) - 1500) / 500;
-        const expected = dot(model.expected, [
+    for (let rating = min; rating <= max; rating += GRID_STEP) {
+        const z = (rating - 1500) / 500;
+        const expected = dot(model.lichess.expected, [
             1,
             z,
             z * z,
@@ -301,10 +312,12 @@ function ratingPosterior(moves: MoveFacts[], pace: number, scale: Scale): number
             length,
             z * length,
         ]);
-        const variance = Math.exp(dot(model.logVariance, [1, 1 / n, z, z * z, pace, logError]));
+        const variance = Math.exp(
+            dot(model.lichess.logVariance, [1, 1 / n, z, z * z, pace, logError]),
+        );
         const off = reading - expected;
         p.push(
-            (Math.exp((-0.5 * off * off) / variance) / Math.sqrt(variance)) * scale.prior(rating) +
+            (Math.exp((-0.5 * off * off) / variance) / Math.sqrt(variance)) * lichessPrior(rating) +
                 1e-300,
         );
     }
@@ -322,6 +335,15 @@ function quantile(posterior: number[], min: number, q: number): number {
     return min + GRID_STEP * (posterior.length - 1);
 }
 
+function lichessEstimate(moves: MoveFacts[], seconds: number[]): Estimate {
+    const options = seconds.map((s) => lichessPosterior(moves, paceOf(s)));
+    const posterior = options[0].map(
+        (_, i) => options.reduce((sum, p) => sum + p[i], 0) / options.length,
+    );
+    const at = (q: number) => quantile(posterior, BOUNDS.lichess.min, q);
+    return { elo: at(0.5), low: at(0.1587), high: at(0.8413) };
+}
+
 /**
  * Seconds per player to assume for a time control (40 moves of increment).
  * Several when it is unknown: the answer then covers all of them.
@@ -333,6 +355,32 @@ function secondsOf(timeControl: string | null | undefined): number[] {
     const clock = /^(\d+)(?:\+(\d+))?$/.exec(tc);
     const total = clock ? Number(clock[1]) + 40 * Number(clock[2] ?? 0) : 0;
     return total > 0 ? [total] : [120, 300, 900];
+}
+
+/**
+ * The analysis the model was fitted and tested on. Stockfish 19, hash emptied
+ * once before each game ("ucinewgame") and kept from move to move, positions in
+ * game order, each sent as the start position plus the moves so far.
+ */
+export const PLAYED_ELO_ANALYSIS = { nodes: 30_000, multiPv: 1, threads: 1, hashMb: 64 } as const;
+
+/** The main line as the backend's `quickEvals` wants it (that is PLAYED_ELO_ANALYSIS). */
+export function mainlineMoves(root: TreeNode): string[] {
+    const moves: string[] = [];
+    for (let node = root.children[0]; node?.move; node = node.children[0]) {
+        moves.push(makeUci(node.move));
+    }
+    return moves;
+}
+
+/** A copy of the main line with other evals: one per position, from the start position on. */
+export function withEvals(root: TreeNode, evals: (Score | null)[]): TreeNode {
+    const line: TreeNode[] = [];
+    for (let node: TreeNode | undefined = root; node; node = node.children[0]) line.push(node);
+    return line.reduceRight<TreeNode | null>(
+        (next, node, i) => ({ ...node, score: evals[i] ?? null, children: next ? [next] : [] }),
+        null,
+    )!;
 }
 
 /** With fewer evaluated moves than this, any number would be a guess. */
@@ -355,19 +403,23 @@ export function estimatePlayedElo(
 ): PlayedElo | null {
     const moves = playerMoves(root, color);
     if (moves.length < MIN_MOVES) return null;
-    const name = context.scale ?? "chess.com";
-    const scale = SCALES[name];
-    const options = secondsOf(context.timeControl).map((s) =>
-        ratingPosterior(moves, paceOf(s), scale),
-    );
-    const posterior = options[0].map(
-        (_, i) => options.reduce((sum, p) => sum + p[i], 0) / options.length,
-    );
-    const at = (q: number) =>
-        clamp(
-            Math.round(quantile(posterior, scale.min, q) / ROUND_TO) * ROUND_TO,
-            scale.min,
-            scale.max,
-        );
-    return { elo: at(0.5), low: at(0.1587), high: at(0.8413), scale: name };
+    const scale = context.scale ?? "chess.com";
+    const seconds = secondsOf(context.timeControl);
+    let estimate: Estimate;
+    if (scale === "lichess") {
+        estimate = lichessEstimate(moves, seconds);
+    } else {
+        const options = seconds.map((s) => chessComEstimate(moves, s));
+        const average = (key: keyof Estimate) =>
+            options.reduce((sum, e) => sum + e[key], 0) / options.length;
+        estimate = { elo: average("elo"), low: average("low"), high: average("high") };
+    }
+    const { min, max } = BOUNDS[scale];
+    const show = (rating: number) => clamp(Math.round(rating / ROUND_TO) * ROUND_TO, min, max);
+    return {
+        elo: show(estimate.elo),
+        low: show(estimate.low),
+        high: show(estimate.high),
+        scale,
+    };
 }

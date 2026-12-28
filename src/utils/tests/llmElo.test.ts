@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { findElo, modelKey, parseLeaderboard } from "../llmElo";
+import { findElo, findExactElo, modelKey, parseLeaderboard } from "../llmElo";
 
 const row = (player_id: string, rating: number, games_played = 15, is_engine = false) => ({
     player_id,
@@ -31,26 +31,28 @@ test("the rating is the one for the chosen effort", () => {
     expect(findElo(rows, "claude-opus-5-6", "low")).toMatchObject({
         rating: 1861,
         margin: 196,
-        otherEffort: false,
     });
     expect(findElo(rows, "claude-opus-5-6", "high")?.rating).toBe(1777);
 });
 
-test("an untested effort uses the nearest tested one and says so", () => {
-    expect(findElo(rows, "claude-opus-5-6", "max")).toMatchObject({
-        effort: "high",
-        otherEffort: true,
-    });
+test("an untested effort has no rating, rather than another level's", () => {
+    expect(findElo(rows, "claude-opus-5-6", "max")).toBeNull();
+    // "Thinking" without a level counts for every thinking level, not for "none".
+    expect(findElo(rows, "claude-haiku-4-5", "medium")?.rating).toBe(138);
 });
 
 test("a model without effort levels is rated without thinking", () => {
     expect(findElo(rows, "claude-haiku-4-5-20251001", null)?.rating).toBe(-431);
-    expect(findElo(rows, "gpt-5.2-chat", "high")).toMatchObject({
-        rating: 700,
-        otherEffort: false,
-    });
+    expect(findElo(rows, "gpt-5.2-chat", "high")).toMatchObject({ rating: 700, effort: null });
 });
 
 test("a model that isn't listed has no rating", () => {
     expect(findElo(rows, "claude-sonnet-5-6", "low")).toBeNull();
+});
+
+test("a level's own rating is only shown if that level was tested", () => {
+    expect(findExactElo(rows, "claude-opus-5-6", "medium")?.rating).toBe(1788);
+    expect(findExactElo(rows, "claude-opus-5-6", "max")).toBeNull();
+    // Rated without saying at which level, so it isn't any level's rating.
+    expect(findExactElo(rows, "gpt-5.2-chat", "medium")).toBeNull();
 });

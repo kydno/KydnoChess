@@ -17,17 +17,22 @@ import {
   IconX,
 } from "@tabler/icons-react";
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from "react";
+import useSWRImmutable from "swr/immutable";
 import { useStore } from "zustand";
+import { commands } from "@/bindings";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { useOpenPlayerInDatabase } from "@/components/databases/useOpenPlayerInDatabase";
-import { estimatePlayedElo } from "@/utils/playedElo";
+import { estimatePlayedElo, mainlineMoves, withEvals } from "@/utils/playedElo";
 import { computeReview, MOVE_CLASSES, type MoveClass } from "@/utils/review";
+import type { TreeNode } from "@/utils/treeReducer";
+import { unwrap } from "@/utils/unwrap";
 import AnalysedWith from "./AnalysedWith";
 import EvalGraph from "./EvalGraph";
 import PlayedLikeRow, { playedEloContext, ScoreBox } from "./PlayedLikeRow";
 import { useBookPliesReady, useReviewExtras } from "./useReviewExtras";
 import { useAtomValue } from "jotai";
-import { activeTabAtom } from "@/state/atoms";
+import { activeTabAtom, enginesAtom } from "@/state/atoms";
+import { engineDefaultsAtom } from "@/state/engineDefaults";
 import { playedLikeScaleAtom, preAnalysisRunningFamily } from "@/state/preAnalysis";
 
 export function ClassBadge({ cls, size = 22 }: { cls: MoveClass; size?: number }) {
@@ -158,6 +163,20 @@ function PlayerName({
   );
 }
 
+/** The game's evals from the fixed quick analysis behind "Played like", about 2 seconds. */
+function useQuickEvals(root: TreeNode, enabled: boolean) {
+  const moves = useMemo(() => mainlineMoves(root), [root]);
+  const engineId = useAtomValue(engineDefaultsAtom).analysis.engineId;
+  const engine = useAtomValue(enginesAtom)?.find((e) => e.id === engineId);
+  const path = engine?.type === "local" ? engine.path : "";
+  const { data, error } = useSWRImmutable(
+    enabled ? ["quick-evals", path, root.fen, moves.join(" ")] : null,
+    async () => unwrap(await commands.quickEvals(path, root.fen, moves)),
+    { shouldRetryOnError: false },
+  );
+  return { evals: data ?? null, failed: enabled && error !== undefined };
+}
+
 /** Chess.com-style game review: eval graph, accuracy and move breakdown per player. */
 export default function GameReview() {
   const store = useContext(TreeStateContext)!;
@@ -174,12 +193,17 @@ export default function GameReview() {
   const bookReady = useBookPliesReady();
   const analysed = !analysing && review.scoredMoves === review.totalMoves;
   const scale = useAtomValue(playedLikeScaleAtom);
+  // The chess.com scale only fits the quick analysis it was made from, the Lichess
+  // scale the full one.
+  const quick = useQuickEvals(root, analysed && scale === "chess.com");
   const playedLike = useMemo(() => {
     if (!analysed || !bookReady) return null;
+    const line = scale === "lichess" ? root : quick.evals && withEvals(root, quick.evals);
+    if (!line) return null;
     const estimate = (color: "white" | "black") =>
-      estimatePlayedElo(root, color, { ...playedEloContext(headers, extras, color), scale });
+      estimatePlayedElo(line, color, { ...playedEloContext(headers, extras, color), scale });
     return { white: estimate("white"), black: estimate("black") };
-  }, [analysed, bookReady, root, headers, extras, scale]);
+  }, [analysed, bookReady, root, quick.evals, headers, extras, scale]);
 
   // Jump to that player's next move of this class after the one you're on
   // (wrapping round to the first), so repeated clicks step through them.
@@ -288,8 +312,7 @@ export default function GameReview() {
 
         <Divider />
 
-        {/* TODO: drop `built` once estimatePlayedElo beats guessing on chess.com games. */}
-        <PlayedLikeRow estimates={playedLike} analysed={analysed} built={false} />
+        <PlayedLikeRow estimates={playedLike} analysed={analysed} failed={quick.failed} />
       </Stack>
     </Paper>
   );
