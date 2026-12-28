@@ -2,6 +2,7 @@ import { type Chess, type Color, makeUci, type Move } from "chessops";
 import type { Score } from "@/bindings";
 import { positionFromFen } from "./chessops";
 import model from "./playedEloModel.json";
+import { type BoardFacts, boardFacts, readGame } from "./playedEloNet";
 import type { EngineBest } from "./review";
 import type { TreeNode } from "./treeReducer";
 
@@ -28,8 +29,8 @@ export type PlayedEloContext = {
     scale?: RatingScaleName;
 };
 
-/** What the model sees of one move. Everything is from the mover's side. */
-type MoveFacts = {
+/** What the models see of one move. Everything is from the mover's side. */
+export type MoveFacts = {
     /** Win chance (0..100) before and after the move. */
     before: number;
     after: number;
@@ -47,6 +48,8 @@ type MoveFacts = {
     capture: boolean;
     /** Takes back on the square the opponent just captured on. */
     recapture: boolean;
+    /** What only the larger network sees; `null` for the first move of the game. */
+    board: BoardFacts | null;
 };
 
 const VALUE = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9 } as const;
@@ -69,6 +72,7 @@ function whiteCp(pos: Chess, node: TreeNode): number | null {
 
 function moveFacts(
     pos: Chess,
+    after: Chess,
     move: Move,
     lastCapture: number | null,
     whiteBefore: number,
@@ -105,6 +109,8 @@ function moveFacts(
         check: pos.isCheck(),
         capture: enemy.has(move.to),
         recapture: move.to === lastCapture,
+        // The network never saw a first move: Lichess has no eval before it.
+        board: ply > 1 ? boardFacts(pos, move, after) : null,
     };
 }
 
@@ -122,8 +128,8 @@ function playerMoves(root: TreeNode, color: Color): MoveFacts[] {
         const move = next.move;
         // The side to move comes from the position, not from the ply number:
         // a game can start from a position with Black to move.
-        if (move && pos.turn === color && cp !== null && nextCp !== null) {
-            out.push(moveFacts(pos, move, lastCapture, cp, nextCp, ply));
+        if (move && nextPos && pos.turn === color && cp !== null && nextCp !== null) {
+            out.push(moveFacts(pos, nextPos, move, lastCapture, cp, nextCp, ply));
         }
         const captured: boolean =
             !!move && pos.board[pos.turn === "white" ? "black" : "white"].has(move.to);
@@ -171,18 +177,20 @@ const gameInputs = (moves: number, pace: number) => [
 ];
 
 /*
- * The model (playedEloModel.json).
+ * The models.
  *
- * A small neural network looks at every move of the player on its own, averages
- * what it saw over the game and turns that into a raw reading. Trained on
- * 107,000 rated Lichess games with server evals (November 2026), weighted so
- * that ratings from 500 to 2500 count about equally, and games between players
- * of different strength count more: otherwise it would guess a player's level
- * from how well the opponent played. It was also trained never to rate the same
- * game lower when some of the player's errors are taken out.
+ * Two small neural networks look at every move of the player on its own,
+ * combine what they saw over the game and turn that into a rough Lichess
+ * rating. The one here (playedEloModel.json) was trained on 107,000 rated
+ * Lichess games with server evals (November 2026), weighted so that ratings
+ * from 500 to 2500 count about equally, and games between players of different
+ * strength count more: otherwise it would guess a player's level from how well
+ * the opponent played. It was also trained never to rate the same game lower
+ * when some of the player's errors are taken out. The larger one is in
+ * playedEloNet.ts.
  *
- * Each site then has its own way to get from that reading to a rating:
- * `chessComEstimate` and `lichessEstimate`.
+ * Lichess estimates are the larger network's answer. Chess.com estimates
+ * combine both, which was better than either alone: see `chessComEstimate`.
  *
  * The evals must come from the same kind of analysis as in training, or the
  * chess.com estimates shift: see PLAYED_ELO_ANALYSIS.
@@ -215,14 +223,8 @@ function dense({ inputs, outputs, start }: Dense, x: number[], activate: boolean
     return out;
 }
 
-type Reading = {
-    /** Rough Lichess rating, as (rating - 1500) / 500. */
-    reading: number;
-    /** Log of the network's own error estimate. */
-    logError: number;
-};
-
-function readMoves(moves: MoveFacts[], pace: number): Reading {
+/** The small network's rough Lichess rating, as (rating - 1500) / 500. */
+function readMoves(moves: MoveFacts[], pace: number): number {
     const [first, second, third, last] = LAYERS;
     const pooled = new Array<number>(H2).fill(0);
     for (const m of moves) {
@@ -230,8 +232,16 @@ function readMoves(moves: MoveFacts[], pace: number): Reading {
         for (let i = 0; i < H2; i++) pooled[i] += seen[i] / moves.length;
     }
     const game = [...pooled, ...gameInputs(moves.length, pace)];
-    const [reading, logError] = dense(last, dense(third, game, true), false);
-    return { reading, logError: clamp(logError, -3, 1.5) };
+    return dense(last, dense(third, game, true), false)[0];
+}
+
+/** The larger network's answer. */
+function readBoards(moves: MoveFacts[], pace: number) {
+    return readGame(
+        moves.flatMap((facts) => (facts.board ? [{ facts, board: facts.board }] : [])),
+        (m) => moveInputs(m, pace),
+        (n) => gameInputs(n, pace),
+    );
 }
 
 const dot = (a: number[], b: number[]) => a.reduce((sum, x, i) => sum + x * b[i], 0);
@@ -263,7 +273,9 @@ function rangeAt(elo: number): { low: number; high: number } {
  * beginners too high, but on average it is right in bullet, blitz and rapid.
  */
 function chessComEstimate(moves: MoveFacts[], seconds: number): Estimate {
-    const { reading } = readMoves(moves, paceOf(seconds));
+    const pace = paceOf(seconds);
+    const reading = readMoves(moves, pace);
+    const larger = (readBoards(moves, pace).rating - 1500) / 500;
     const length = Math.log(moves.length) - 3.3;
     const elo = Math.exp(
         dot(model.chesscom.weights, [
@@ -274,6 +286,8 @@ function chessComEstimate(moves: MoveFacts[], seconds: number): Estimate {
             length,
             reading * reading,
             reading * length,
+            larger,
+            larger * larger,
         ]),
     );
     const { min, max } = BOUNDS["chess.com"];
@@ -282,66 +296,9 @@ function chessComEstimate(moves: MoveFacts[], seconds: number): Estimate {
     return { elo: bounded, low: bounded * low, high: bounded * high };
 }
 
-const GRID_STEP = 20;
-
-/** How common a Lichess rating is before looking at the game. Kept broad on purpose. */
-const lichessPrior = (rating: number) => Math.exp(-0.5 * ((rating - 1500) / 600) ** 2) + 0.05;
-
-/**
- * Probability of each Lichess rating on the grid, given a player's moves. Asks
- * which ratings usually give this reading, in a game this long and this fast:
- * `expected` and `logVariance` describe the readings per rating, fitted on
- * Lichess games the network never saw. Checked on ratings from 500 to 2600.
- */
-function lichessPosterior(moves: MoveFacts[], pace: number): number[] {
-    const { min, max } = BOUNDS.lichess;
-    const { reading, logError } = readMoves(moves, pace);
-    const n = moves.length;
-    const length = Math.log(n) - 3.3;
-    const p: number[] = [];
-    for (let rating = min; rating <= max; rating += GRID_STEP) {
-        const z = (rating - 1500) / 500;
-        const expected = dot(model.lichess.expected, [
-            1,
-            z,
-            z * z,
-            z * z * z,
-            pace,
-            pace * pace,
-            z * pace,
-            length,
-            z * length,
-        ]);
-        const variance = Math.exp(
-            dot(model.lichess.logVariance, [1, 1 / n, z, z * z, pace, logError]),
-        );
-        const off = reading - expected;
-        p.push(
-            (Math.exp((-0.5 * off * off) / variance) / Math.sqrt(variance)) * lichessPrior(rating) +
-                1e-300,
-        );
-    }
-    const total = p.reduce((a, b) => a + b, 0);
-    return p.map((x) => x / total);
-}
-
-/** The rating below which a share `q` of the probability lies. */
-function quantile(posterior: number[], min: number, q: number): number {
-    let sum = 0;
-    for (let i = 0; i < posterior.length; i++) {
-        if (sum + posterior[i] >= q) return min + GRID_STEP * (i - 0.5 + (q - sum) / posterior[i]);
-        sum += posterior[i];
-    }
-    return min + GRID_STEP * (posterior.length - 1);
-}
-
-function lichessEstimate(moves: MoveFacts[], seconds: number[]): Estimate {
-    const options = seconds.map((s) => lichessPosterior(moves, paceOf(s)));
-    const posterior = options[0].map(
-        (_, i) => options.reduce((sum, p) => sum + p[i], 0) / options.length,
-    );
-    const at = (q: number) => quantile(posterior, BOUNDS.lichess.min, q);
-    return { elo: at(0.5), low: at(0.1587), high: at(0.8413) };
+function lichessEstimate(moves: MoveFacts[], seconds: number): Estimate {
+    const { rating, range } = readBoards(moves, paceOf(seconds));
+    return { elo: rating, low: rating - range, high: rating + range };
 }
 
 /**
@@ -389,7 +346,7 @@ const MIN_MOVES = 8;
 const ROUND_TO = 50;
 
 /** For the training scripts, so they compute exactly what the app does. */
-export const playedEloInternals = { playerMoves, moveInputs, gameInputs, paceOf };
+export const playedEloInternals = { playerMoves, moveInputs, gameInputs, paceOf, readBoards };
 
 /**
  * Rating a player performed like in one game, from the engine evaluations
@@ -402,24 +359,19 @@ export function estimatePlayedElo(
     context: PlayedEloContext = {},
 ): PlayedElo | null {
     const moves = playerMoves(root, color);
-    if (moves.length < MIN_MOVES) return null;
+    if (moves.filter((m) => m.board).length < MIN_MOVES) return null;
     const scale = context.scale ?? "chess.com";
     const seconds = secondsOf(context.timeControl);
-    let estimate: Estimate;
-    if (scale === "lichess") {
-        estimate = lichessEstimate(moves, seconds);
-    } else {
-        const options = seconds.map((s) => chessComEstimate(moves, s));
-        const average = (key: keyof Estimate) =>
-            options.reduce((sum, e) => sum + e[key], 0) / options.length;
-        estimate = { elo: average("elo"), low: average("low"), high: average("high") };
-    }
+    const estimate = scale === "lichess" ? lichessEstimate : chessComEstimate;
+    const options = seconds.map((s) => estimate(moves, s));
+    const average = (key: keyof Estimate) =>
+        options.reduce((sum, e) => sum + e[key], 0) / options.length;
     const { min, max } = BOUNDS[scale];
     const show = (rating: number) => clamp(Math.round(rating / ROUND_TO) * ROUND_TO, min, max);
     return {
-        elo: show(estimate.elo),
-        low: show(estimate.low),
-        high: show(estimate.high),
+        elo: show(average("elo")),
+        low: show(average("low")),
+        high: show(average("high")),
         scale,
     };
 }

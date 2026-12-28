@@ -4,7 +4,7 @@ import { parseSan } from "chessops/san";
 import { describe, expect, test } from "vitest";
 import type { Score } from "@/bindings";
 import { positionFromFen } from "../chessops";
-import { estimatePlayedElo, mainlineMoves, withEvals } from "../playedElo";
+import { estimatePlayedElo, mainlineMoves, playedEloInternals, withEvals } from "../playedElo";
 import { createNode, defaultTree, type TreeNode } from "../treeReducer";
 import arealWiiwii from "./fixtures/arealper7on-wiiwii-sf19.json";
 import arealWiiwii10k from "./fixtures/arealper7on-wiiwii-sf19-10k.json";
@@ -200,6 +200,21 @@ describe("estimatePlayedElo", () => {
             }
         }
     });
+});
+
+// Expected values from a separate implementation of the encoder and the network.
+test("the larger network reads a game as it did in training", () => {
+    const { playerMoves, paceOf, readBoards } = playedEloInternals;
+    for (const [fixture, white, black] of [
+        [henryEighth, 730.7, 931.49],
+        [arealWiiwii, 898.88, 938.41],
+    ] as const) {
+        const root = fixtureGame(fixture);
+        const read = (color: "white" | "black") =>
+            readBoards(playerMoves(root, color), paceOf(300)).rating;
+        expect(read("white")).toBeCloseTo(white, 1);
+        expect(read("black")).toBeCloseTo(black, 1);
+    }
 });
 
 test("the quick analysis replaces every eval of the main line, by position", () => {

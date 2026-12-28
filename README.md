@@ -28,8 +28,8 @@ marking novelties are gone. New here:
   again** re-runs it with your current default. If that hasn't changed, it
   says so; click once more to run it again anyway.
 - **Played like** estimates the rating each player performed at, on the Chess.com or
-  Lichess scale. It needs Stockfish. One game says little: on 1,527 test games it was
-  about 215 points off on average, and players above 800 usually come out too low.
+  Lichess scale. It needs Stockfish. One game says little: on 1,446 Chess.com test
+  games it was 200 points off on average, and players above 800 usually come out too low.
 
 **Explain why (AI)**
 

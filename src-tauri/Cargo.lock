@@ -3467,7 +3467,7 @@ dependencies = [
 
 [[package]]
 name = "kydnochess"
-version = "1.0.10"
+version = "1.0.11"
 dependencies = [
  "aix-chess-compression",
  "axum",
