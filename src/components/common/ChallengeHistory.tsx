@@ -1,14 +1,15 @@
 import { ActionIcon, Button, Group, Stack, Text } from "@mantine/core";
-import { IconCheck, IconDots, IconX } from "@tabler/icons-react";
+import { IconBulb, IconCheck, IconDots, IconX } from "@tabler/icons-react";
 import { useAtomValue } from "jotai";
 import { useState } from "react";
 import { hidePuzzleRatingAtom } from "@/state/atoms";
-import type { Completion } from "@/utils/puzzles";
+import type { Completion, Puzzle } from "@/utils/puzzles";
 import classes from "./ChallengeHistory.module.css";
 
 type Challenge = {
   key: string;
   completion: Completion;
+  hint?: Puzzle["hint"];
   label: string;
   isCurrent: boolean;
   onSelect: () => void;
@@ -18,7 +19,15 @@ const LOOK = {
   correct: { color: "green", Icon: IconCheck },
   incorrect: { color: "red", Icon: IconX },
   incomplete: { color: "yellow", Icon: IconDots },
+  hinted: { color: "orange", Icon: IconBulb },
 };
+
+function lookOf({ completion, hint, isCurrent }: Challenge): keyof typeof LOOK {
+  if (hint === "solved") return "hinted";
+  // Hinted but still being solved: no verdict yet.
+  if (hint === "used" && isCurrent) return "incomplete";
+  return completion;
+}
 
 /** Most results to add per press of "+N", to keep a long history quick to draw. */
 const REVEAL_STEP = 300;
@@ -44,7 +53,8 @@ function ChallengeHistory({
   return (
     <Group align="flex-start">
       {visible.map((c, i) => {
-        const { color, Icon } = LOOK[c.completion];
+        const look = lookOf(c);
+        const { color, Icon } = LOOK[look];
         const order = i - shown;
         return (
           <Stack
@@ -58,12 +68,12 @@ function ChallengeHistory({
               onClick={c.onSelect}
               variant="light"
               color={color}
-              aria-label={`${c.completion}, ${c.label}`}
+              aria-label={`${look === "hinted" ? "solved with a hint" : look}, ${c.label}`}
               style={{ border: c.isCurrent ? `2px solid ${color}` : "none" }}
             >
               <Icon color={color} />
             </ActionIcon>
-            <Text ta="center" fz="xs" c={color}>
+            <Text ta="center" fz="xs" c={color} opacity={c.isCurrent ? 1 : 0.55}>
               {hideRating && c.completion === "incomplete" ? "?" : c.label}
             </Text>
           </Stack>

@@ -23,8 +23,10 @@ import {
 } from "@/state/store/database";
 import type { SuccessDatabaseInfo } from "@/utils/db";
 import { formatNumber } from "@/utils/format";
+import { PLAYED_GAMES_FILE } from "@/utils/playedGames";
 import LichessLogo from "../home/LichessLogo";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
+import classes from "./DatabaseView.module.css";
 import TournamentTable from "./TournamentTable";
 import { useExplorerSources } from "./useExplorerSources";
 
@@ -43,8 +45,13 @@ function SourceIcon({ db }: { db: SuccessDatabaseInfo }) {
       </Box>
     );
   }
+  if (name === PLAYED_GAMES_FILE) {
+    return <img width={14} height={14} src="/logo.png" alt="" />;
+  }
   return <IconDatabase size={14} />;
 }
+
+const chipClasses = { label: classes.source, input: classes.input };
 
 /**
  * One chip per database. Every database is shown unless unticked here, so a
@@ -65,7 +72,13 @@ function SourceFilter() {
       <Text size="sm" c="dimmed" mr={4}>
         {t("Databases.Explorer.Sources")}
       </Text>
-      <Chip size="sm" variant="outline" checked={allShown} onChange={() => setExcluded([])}>
+      <Chip
+        size="sm"
+        variant="outline"
+        classNames={chipClasses}
+        checked={allShown}
+        onChange={() => setExcluded([])}
+      >
         {t("Databases.Explorer.AllSources")}
       </Chip>
       {all.map((db) => {
@@ -75,6 +88,7 @@ function SourceFilter() {
             key={db.file}
             size="sm"
             variant="outline"
+            classNames={chipClasses}
             checked={shown}
             onChange={() =>
               setExcluded(
@@ -96,6 +110,22 @@ function SourceFilter() {
   );
 }
 
+/** Next to the title: which of your databases you're looking at. */
+function ExploredSources() {
+  const { t } = useTranslation();
+  const { all, active } = useExplorerSources();
+  if (all.length < 2 || active.length === 0) return null;
+  const names =
+    active.length === all.length
+      ? t("Databases.Explorer.AllSources")
+      : active.map((db) => db.title).join(", ");
+  return (
+    <Text c="dimmed" size="sm" truncate title={names}>
+      ({names})
+    </Text>
+  );
+}
+
 /**
  * Databases: every database's games, players and events in one explorer,
  * filtered by source. Adding and managing databases lives in Files → Databases.
@@ -112,7 +142,10 @@ function DatabaseView() {
       <DatabaseViewStateContext.Provider value={activeDatabaseViewStore}>
         <Stack h="100%" style={{ overflow: "hidden" }}>
           <Group justify="space-between" wrap="nowrap">
-            <Title>{t("Databases.Title")}</Title>
+            <Group gap="xs" align="baseline" wrap="nowrap" miw={0}>
+              <Title>{t("Databases.Title")}</Title>
+              <ExploredSources />
+            </Group>
             <Button
               onClick={() => void navigate({ to: "/files", search: { filter: "databases" } })}
               variant="default"

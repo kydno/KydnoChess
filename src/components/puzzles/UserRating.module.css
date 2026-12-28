@@ -1,0 +1,52 @@
+.value {
+  position: relative;
+  width: fit-content;
+}
+
+/* What the last puzzle did to the rating: pops up at its top right, then floats off. */
+.change {
+  position: absolute;
+  left: 100%;
+  bottom: 55%;
+  margin-left: 0.2rem;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  animation: float-off 2200ms ease-out;
+}
+
+@keyframes float-off {
+  0% {
+    opacity: 0;
+    transform: translateY(0.35rem) scale(0.7);
+  }
+  12%,
+  50% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    /* To the right as well, clear of the label. */
+    transform: translate(1.75rem, -1rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .change {
+    animation-name: fade-off;
+  }
+}
+
+@keyframes fade-off {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

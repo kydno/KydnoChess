@@ -281,6 +281,10 @@ export const nativeBarAtom = atomWithStorage<boolean>("native-bar", false);
 export const isCompactLayoutAtom = atom<boolean>(false);
 export const showSidebarAtom = atomWithStorage<boolean>("show-sidebar", true);
 export const showTabBarAtom = atomWithStorage<boolean>("show-tabbar", true);
+/** Opening a game from the database explorer keeps the explorer open in a tab of its own. */
+export const keepExplorerTabAtom = atomWithStorage<boolean>("keep-explorer-tab", false, undefined, {
+    getOnInit: true,
+});
 
 // Recent Files
 

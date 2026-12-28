@@ -139,7 +139,7 @@ function PuzzleBoard({
       });
       const isSolved = !isSolutionMove || currentMove === puzzle.moves.length - 1;
       if (isSolved) {
-        if (puzzle.completion !== "incorrect") {
+        if (puzzle.completion !== "incorrect" || puzzle.hint === "used") {
           await changeCompletion("correct");
         }
 

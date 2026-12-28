@@ -15,13 +15,16 @@ import {
 } from "@/state/preAnalysis";
 import { suggestedNodes } from "@/utils/lc0Networks";
 
+const SAME_DEFAULT = "Already analysed with your default";
+
 const nodesLabel = (n: number) => `${n.toLocaleString()} ${n === 1 ? "node" : "nodes"}`;
 
 /**
  * Under the Game Review title: which engine (and how many nodes) produced the
  * evaluations, then "Analyze again", which re-runs the background analysis with the
- * current default analysis engine — or, if that hasn't changed, says so in red
- * (a stopped, unfinished run just resumes). While it runs, "Stop analysis".
+ * current default analysis engine — or, if that hasn't changed, says so in red, and
+ * a click on that runs it again anyway (a stopped, unfinished run just resumes).
+ * While it runs, "Stop analysis".
  */
 export default function AnalysedWith({
   scoredMoves,
@@ -92,7 +95,9 @@ export default function AnalysedWith({
       ? "Continue analysis"
       : "Analyze again";
 
-  function reanalyse() {
+  function reanalyse(event: React.MouseEvent) {
+    // The red text appears under the pointer: a double click isn't a choice.
+    if (error === SAME_DEFAULT && event.detail > 1) return;
     if (!current.engineId || !currentEngine) {
       setError("Choose a default analysis engine in Settings → Engine Defaults first");
       return;
@@ -105,10 +110,8 @@ export default function AnalysedWith({
       setRequested(true);
       return;
     }
-    if (sameDefault) {
-      setError(
-        "Already analysed with your default — change the engine or nodes in Settings → Engine Defaults",
-      );
+    if (sameDefault && error !== SAME_DEFAULT) {
+      setError(SAME_DEFAULT);
       return;
     }
     setError(null);
@@ -149,6 +152,7 @@ export default function AnalysedWith({
             onClick={reanalyse}
             className={error ? "reanalyse-link reanalyse-error" : "reanalyse-link"}
             fz="xs"
+            title={error === SAME_DEFAULT ? "Analyze it again anyway" : undefined}
           >
             {error ?? actionLabel}
           </UnstyledButton>

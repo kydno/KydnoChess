@@ -4,7 +4,7 @@ import { playedLikeScaleAtom } from "@/state/preAnalysis";
 import type { RatingScaleName } from "@/utils/playedElo";
 
 const SCALES: { value: RatingScaleName; label: string }[] = [
-  { value: "chess.com", label: "chess.com" },
+  { value: "chess.com", label: "Chess.com" },
   { value: "lichess", label: "Lichess" },
 ];
 

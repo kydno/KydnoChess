@@ -24,6 +24,7 @@ import { unwrap } from "@/utils/unwrap";
 import BoardAnalysis from "../boards/BoardAnalysis";
 import BoardGame from "../boards/BoardGame";
 import { TreeStateProvider } from "../common/TreeStateContext";
+import DatabaseView from "../databases/DatabaseView";
 import Puzzles from "../puzzles/Puzzles";
 import { BoardTab } from "./BoardTab";
 import ConfirmChangesModal from "./ConfirmChangesModal";
@@ -295,7 +296,14 @@ export default function BoardsPage() {
         </ScrollArea>
       )}
       {tabs.map((tab) => (
-        <Tabs.Panel key={tab.value} value={tab.value} h="100%" w="100%" pb="sm" px="xs">
+        <Tabs.Panel
+          key={tab.value}
+          value={tab.value}
+          h="100%"
+          w="100%"
+          // The explorer has its own scrolling, so it must fit under the tab bar.
+          {...(tab.type === "databases" ? { mih: 0 } : { pb: "sm", px: "xs" })}
+        >
           <TabSwitch tab={tab} />
         </Tabs.Panel>
       ))}
@@ -442,6 +450,7 @@ function TabSwitch({ tab }: { tab: Tab }) {
     <Box ref={containerRef} w="100%" h="100%">
       {match(tab.type)
         .with("new", () => <NewTabHome id={tab.value} />)
+        .with("databases", () => <DatabaseView />)
         .with("play", () => (
           <TreeStateProvider id={tab.value}>
             <Mosaic<ViewId>

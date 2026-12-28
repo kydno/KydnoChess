@@ -82,6 +82,7 @@ import { lastOpponentAtom } from "@/state/lastOpponent";
 import { shouldReviewLoss } from "@/utils/autoReview";
 import { positionFromFen } from "@/utils/chessops";
 import type { LocalEngine } from "@/utils/engines";
+import { savePlayedGame } from "@/utils/playedGames";
 import type { GameHeaders } from "@/utils/treeReducer";
 import { unwrap } from "@/utils/unwrap";
 import EngineLogsView from "../common/EngineLogsView";
@@ -337,6 +338,7 @@ function BoardGame() {
         furthestPly: existing?.furthestPly ?? 0,
         lastOpened: existing?.lastOpened ?? Date.now(),
       });
+      void savePlayedGame(root, headers);
     }
     jotai.set(linkTabToRecentGameAtom, activeTab, key);
   }, [gameState, gameId, activeTab, store, jotai]);

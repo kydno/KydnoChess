@@ -70,7 +70,7 @@ export async function getChessComAccount(player: string): Promise<ChessComStats 
     error(`Failed to fetch Chess.com account: ${response.status} ${response.url}`);
     notifications.show({
       title: "Failed to fetch Chess.com account",
-      message: `Could not find account "${player}" on chess.com`,
+      message: `Could not find account "${player}" on Chess.com`,
       color: "red",
       icon: <IconX />,
     });
@@ -84,7 +84,7 @@ export async function getChessComAccount(player: string): Promise<ChessComStats 
     );
     notifications.show({
       title: "Failed to fetch Chess.com account",
-      message: `Invalid response for "${player}" on chess.com`,
+      message: `Invalid response for "${player}" on Chess.com`,
       color: "red",
       icon: <IconX />,
     });
@@ -128,7 +128,7 @@ export async function downloadChessCom(player: string, timestamp: number | null)
       error(`Failed to fetch Chess.com games: ${response.status} ${response.url}`);
       notifications.show({
         title: "Failed to fetch Chess.com games",
-        message: `Could not find games for "${player}" on chess.com for ${archive}`,
+        message: `Could not find games for "${player}" on Chess.com for ${archive}`,
         color: "red",
         icon: <IconX />,
       });
@@ -197,7 +197,7 @@ export async function getChesscomGame(gameURL: string) {
     error(`Failed to fetch Chess.com game: ${response.status} ${response.url}`);
     notifications.show({
       title: "Failed to fetch Chess.com game",
-      message: `Could not find game "${gameURL}" on chess.com`,
+      message: `Could not find game "${gameURL}" on Chess.com`,
       color: "red",
       icon: <IconX />,
     });
@@ -212,7 +212,7 @@ export async function getChesscomGame(gameURL: string) {
     );
     notifications.show({
       title: "Failed to fetch Chess.com game",
-      message: `Invalid response for "${gameURL}" on chess.com`,
+      message: `Invalid response for "${gameURL}" on Chess.com`,
       color: "red",
       icon: <IconX />,
     });

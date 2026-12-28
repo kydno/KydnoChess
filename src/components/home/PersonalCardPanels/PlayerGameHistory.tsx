@@ -6,6 +6,7 @@ import useSWR from "swr";
 import { useStore } from "zustand";
 import type { NormalizedGame } from "@/bindings";
 import { DatabaseViewStateContext } from "@/components/databases/DatabaseViewStateContext";
+import { useKeepExplorerTab } from "@/components/databases/useKeepExplorerTab";
 import { activeTabAtom, sessionsAtom, tabsAtom } from "@/state/atoms";
 import { query_games } from "@/utils/db";
 import { createTab } from "@/utils/tabs";
@@ -56,6 +57,7 @@ export default function PlayerGameHistory({
   const setTabs = useSetAtom(tabsAtom);
   const setActiveTab = useSetAtom(activeTabAtom);
   const navigate = useNavigate();
+  const keepExplorerTab = useKeepExplorerTab();
 
   // Your account names, so only games between you and this player are listed.
   const myNames = new Set(
@@ -94,6 +96,7 @@ export default function PlayerGameHistory({
     );
 
   function open(game: NormalizedGame) {
+    keepExplorerTab();
     void createTab({
       tab: { name: `${game.white} - ${game.black}`, type: "analysis" },
       setTabs,

@@ -29,7 +29,7 @@ Or in two terminals: `pnpm web:backend` and `pnpm web:frontend`.
     engine search stay pending as long as the engine runs, so plain HTTP requests
     would use up the browser's per-host connection limit.
   - It also provides filesystem, path, native file dialog (macOS `osascript`),
-    "open with OS", and a CORS-free HTTP proxy for lichess, chess.com and others.
+    "open with OS", and a CORS-free HTTP proxy for Lichess, Chess.com and others.
 - `src/web/shims/*` replace each `@tauri-apps/*` import through Vite aliases
   (`vite.config.ts`). Application code is untouched apart from one reload fix in
   `BoardsPage.tsx`. The desktop window is disabled (`"windows": []` in
@@ -73,6 +73,6 @@ Don't expose port 1422 or 1420 to a network.
   Toggle tab bar ⌃⇧T, Settings ⌃, on macOS (Alt+T, Alt+W, Alt+Shift+T, Alt+, elsewhere).
 - Closing every KydnoChess tab stops all running analysis engines, just as
   quitting the desktop app does.
-- Requests to lichess, chess.com and similar sites go through the backend with the
+- Requests to Lichess, Chess.com and similar sites go through the backend with the
   app's own `KydnoChess/<version>` User-Agent, as on desktop.
   The browser's identity is never forwarded.

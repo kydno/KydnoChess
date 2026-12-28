@@ -1495,6 +1495,51 @@ pub async fn write_db_game(
     update_game(&db, game_id, &pgn)
 }
 
+/// Adds one game to a database, creating the database if it isn't there yet.
+/// Returns false if it already has the game.
+#[tauri::command]
+#[specta::specta]
+pub async fn add_db_game(
+    file: PathBuf,
+    title: String,
+    description: Option<String>,
+    pgn: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, Error> {
+    // Before anything is created: a bad PGN shouldn't leave an empty database.
+    let game = pgn::parse_single_game(&pgn)
+        .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidData, msg))?;
+    let db_exists = file.exists();
+    let db_pool = get_duckdb_pool(&state, &file)?;
+    let db = db_pool.get()?;
+    let _invalidate_caches = DatabaseCacheInvalidation::new(&state, &file);
+    prepare_pgn_import(&db, db_exists, &title, description.as_deref())?;
+    let added = insert_game(&db, game)?;
+    db.execute("CHECKPOINT", [])?;
+    Ok(added)
+}
+
+/// The same players starting at the same second is the same game.
+fn insert_game(db: &Connection, game: pgn::StoredGame) -> Result<bool, Error> {
+    let known: bool = db.query_row(
+        "SELECT COUNT(*) > 0 FROM games
+         WHERE utc_timestamp = make_timestamp(?) AND white = ? AND black = ?;",
+        params![game.timestamp(), game.headers.white, game.headers.black],
+        |row| row.get(0),
+    )?;
+    if known {
+        return Ok(false);
+    }
+    db.execute(
+        "INSERT INTO games (event, site, round, fen, white, black, white_rating,
+            black_rating, white_title, black_title, result, time_control, ply_count,
+            utc_timestamp, movedata, annotations)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+        duckdb::params_from_iter(game.database_values()),
+    )?;
+    Ok(true)
+}
+
 fn update_game(db: &Connection, game_id: i32, pgn: &str) -> Result<(), Error> {
     let game = pgn::parse_single_game(pgn)
         .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidData, msg))?;
@@ -1909,6 +1954,28 @@ mod tests {
             update_game(&db, 999, "1. e4 *"),
             Err(Error::GameNotFound(_))
         ));
+    }
+
+    #[test]
+    fn a_played_game_is_added_once() {
+        let db = Connection::open_in_memory().unwrap();
+        prepare_pgn_import(&db, false, "KydnoChess", None).unwrap();
+        let add = |time: &str| {
+            let pgn = format!(
+                "[White \"Player\"]\n[Black \"Stockfish\"]\n[Date \"2026.12.28\"]\n\
+                 [Time \"{time}\"]\n[Result \"0-1\"]\n\n1. f3 e5 2. g4 Qh4# 0-1"
+            );
+            insert_game(&db, pgn::parse_single_game(&pgn).unwrap()).unwrap()
+        };
+        assert!(add("10:00:00"));
+        assert!(!add("10:00:00"));
+        assert!(add("10:05:00"));
+        let (games, plies): (i32, i32) = db
+            .query_row("SELECT COUNT(*), MAX(ply_count) FROM games", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((games, plies), (2, 4));
     }
 
     #[test]

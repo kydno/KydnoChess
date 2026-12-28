@@ -19,6 +19,7 @@ import { GameFilters } from "./GameFilters";
 import classes from "./styles.module.css";
 import { useExplorerSources } from "./useExplorerSources";
 import { useGameCollection } from "./useGameCollection";
+import { useKeepExplorerTab } from "./useKeepExplorerTab";
 
 type Row = Sourced<NormalizedGame>;
 
@@ -38,6 +39,7 @@ function GameTable() {
   const setSelectedGame = useStore(store, (s) => s.setGamesSelectedGame);
 
   const navigate = useNavigate();
+  const keepExplorerTab = useKeepExplorerTab();
 
   const [, setTabs] = useAtom(tabsAtom);
   const setActiveTab = useSetAtom(activeTabAtom);
@@ -124,6 +126,7 @@ function GameTable() {
           records={games}
           fetching={isLoading}
           onRowDoubleClick={({ record }) => {
+            keepExplorerTab();
             void createTab({
               tab: {
                 name: `${record.white} - ${record.black}`,

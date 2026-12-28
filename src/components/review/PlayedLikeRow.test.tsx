@@ -27,7 +27,7 @@ function text(props: Parameters<typeof PlayedLikeRow>[0]) {
 describe("PlayedLikeRow", () => {
   test("shows both estimates with their range and scale", () => {
     expect(text({ analysed: true, estimates: { white: elo(850), black: elo(600) } })).toBe(
-      "Played likechess.com rating estimate850700–1000600450–750",
+      "Played likeChess.com rating estimate850700–1000600450–750",
     );
   });
 
@@ -41,7 +41,7 @@ describe("PlayedLikeRow", () => {
   test("says why there is no number", () => {
     expect(text({ analysed: false, estimates: null })).toBe("Played likeNeeds the full analysis––");
     expect(text({ analysed: true, estimates: { white: elo(850), black: null } })).toBe(
-      "Played likechess.com rating estimate850700–1000–Too few moves",
+      "Played likeChess.com rating estimate850700–1000–Too few moves",
     );
   });
 });

@@ -136,7 +136,7 @@ function TabIcon({ tab, tabType }: { tab: Tab; tabType: string }) {
   if (tabType === "play") {
     return <IconChess size="0.875rem" />;
   }
-  if (tab.gameOrigin.kind === "database") {
+  if (tabType === "databases" || tab.gameOrigin.kind === "database") {
     return <IconDatabase size="0.875rem" />;
   }
   if (tab.gameOrigin.kind === "file" || tab.gameOrigin.kind === "temp_file") {

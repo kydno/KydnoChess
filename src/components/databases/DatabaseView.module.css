@@ -1,0 +1,17 @@
+/* A source that is shown: lifted in a lighter grey, no accent colour. */
+.source[data-checked] {
+  --chip-icon-color: var(--mantine-color-dimmed);
+  border-color: transparent;
+  background-color: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-4));
+  color: var(--mantine-color-text);
+}
+
+@media (hover: hover) {
+  .source[data-checked]:hover {
+    background-color: light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-3));
+  }
+}
+
+.input:focus-visible + .source {
+  outline-color: var(--mantine-color-dimmed);
+}

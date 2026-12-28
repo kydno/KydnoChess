@@ -2,7 +2,7 @@
 
 <h1>KydnoChess</h1>
 
-<p>Chess analysis, chess.com-style game review, AI move explanations and training.<br />
+<p>Chess analysis, Chess.com-style game review, AI move explanations and training.<br />
 Runs in your browser, served from your own machine.</p>
 
 <p>GPL-3.0 · a fork of <a href="https://github.com/franciscoBSalgueiro/en-croissant">En Croissant</a></p>
@@ -11,20 +11,21 @@ Runs in your browser, served from your own machine.</p>
 
 ## What's in it
 
-KydnoChess keeps everything En Croissant does: databases, lichess and chess.com import,
+KydnoChess keeps everything En Croissant does: databases, Lichess and Chess.com import,
 multi-engine UCI analysis, repertoire training with spaced repetition, puzzles and
 position search. On top of that it adds the following.
 
 **Game Review**
 
-- A chess.com-style report for every opened game: eval graph, accuracy per player,
+- A Chess.com-style report for every opened game: eval graph, accuracy per player,
   and counts of Best, Excellent, Good, Inaccuracy, Mistake, Miss and Blunder moves.
   Click a count to jump to that move.
 - Move-quality badges on the board, including for side-line moves you try yourself.
 - Background pre-analysis of the whole game when you open it, with a live
   "~x seconds left" estimate. "Analyzed with <engine> · N nodes", and
-  **Analyze again** re-runs it with your current default.
-- **Played like** estimates the rating each player performed at, on the chess.com or
+  **Analyze again** re-runs it with your current default. If that hasn't changed, it
+  says so; click once more to run it again anyway.
+- **Played like** estimates the rating each player performed at, on the Chess.com or
   Lichess scale. It needs Stockfish. One game says little: on 1,527 test games it was
   about 215 points off on average, and players above 800 usually come out too low.
 
@@ -41,7 +42,13 @@ position search. On top of that it adds the following.
 **Puzzles**
 
 - Make puzzles from your own games: choose whose games, how many (up to as many as
-  there are) and how long the engine looks. They get a rating on the Lichess puzzle scale.
+  there are) and how long the engine looks. It tries some of the games first to say how
+  many puzzles to expect, on the low side. Single winning moves count too. Puzzles get a
+  rating on the Lichess puzzle scale.
+- Solve a puzzle after a hint, without a wrong move, and the history shows an orange
+  lightbulb instead of a cross. It still doesn't count as solved for your accuracy.
+- You have a puzzle rating of your own, on the same scale as the puzzles'. Each result
+  moves it: more for a surprising one, less for a puzzle you've done before.
 - **View game** on a finished puzzle opens the game it came from at that position and
   analyses it.
 - Tick several sets to take turns between them. Adaptive difficulty follows your puzzle
@@ -67,7 +74,12 @@ position search. On top of that it adds the following.
 **Files and databases**
 
 - **Files** has your PGN files, databases, puzzle sets and engines in one place.
-
+- Games you finish here are saved to a **KydnoChess** database, listed and explored like
+  the imported ones (not aborted games, or games between two engines).
+- **Explore** on a database opens it in the Databases tab, which names what it's showing
+  next to its title.
+- Settings → Board → **Keep the explorer open** gives the explorer a tab of its own beside
+  the games you open from it (off by default).
 - **Recent Games** brings together database games you analysed, games you played
   in KydnoChess and PGN files, each with its analysis status.
 - An empty analysis board opens on **Suggested**: games to continue analysing,
@@ -78,7 +90,7 @@ position search. On top of that it adds the following.
 
 **Board**
 
-- Coordinates inside the edge squares in the opposite square colour, chess.com style.
+- Coordinates inside the edge squares in the opposite square colour, Chess.com style.
 
 ## Run it (browser)
 
@@ -105,7 +117,7 @@ local server and the desktop window is turned off.
   Don't expose ports 1420 or 1422 to a network.
 - API keys for Explain why are kept in your browser's local storage, are sent
   only to the provider they belong to, and are never part of this repo.
-- Requests to lichess and chess.com use the app's own User-Agent. Your browser's
+- Requests to Lichess and Chess.com use the app's own User-Agent. Your browser's
   identity isn't forwarded.
 
 ## Versioning

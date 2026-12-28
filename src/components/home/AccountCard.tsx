@@ -227,7 +227,7 @@ export function AccountCard({
             {type === "lichess" ? (
               <LichessLogo />
             ) : (
-              <img width={30} height={30} src="/chesscom.png" alt="chess.com" />
+              <img width={30} height={30} src="/chesscom.png" alt="Chess.com" />
             )}
             <Text fw={600} size="sm">
               {title}

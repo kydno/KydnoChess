@@ -209,7 +209,7 @@ function AccountModal({
                 setSelected={() => setWebsite("chesscom")}
                 Header={
                   <Group>
-                    <img width={30} height={30} src="/chesscom.png" alt="chess.com" />
+                    <img width={30} height={30} src="/chesscom.png" alt="Chess.com" />
                     Chess.com
                   </Group>
                 }

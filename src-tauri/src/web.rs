@@ -313,6 +313,9 @@ async fn dispatch(app: AppHandle, cmd: String, a: Value) -> Result<Json<Value>, 
             arg(a, "file")?, arg(a, "title")?, arg(a, "description")?, st(),
         ).await),
         "delete_db_game" => res(db::delete_db_game(arg(a, "file")?, arg(a, "gameId")?, st()).await),
+        "add_db_game" => res(db::add_db_game(
+            arg(a, "file")?, arg(a, "title")?, arg(a, "description")?, arg(a, "pgn")?, st(),
+        ).await),
         "write_db_game" => res(db::write_db_game(
             arg(a, "file")?, arg(a, "gameId")?, arg(a, "pgn")?, st(),
         ).await),

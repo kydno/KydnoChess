@@ -15,6 +15,7 @@ import { getTournamentGames } from "@/utils/db";
 import { createTab } from "@/utils/tabs";
 import { DatabaseViewStateContext } from "./DatabaseViewStateContext";
 import { useGameCollection } from "./useGameCollection";
+import { useKeepExplorerTab } from "./useKeepExplorerTab";
 
 const gamePoints = (game: NormalizedGame, player: string) => {
   if (game.white === player) {
@@ -39,6 +40,7 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: string 
 
   const theme = useMantineTheme();
   const navigate = useNavigate();
+  const keepExplorerTab = useKeepExplorerTab();
   const [, setTabs] = useAtom(tabsAtom);
   const setActiveTab = useSetAtom(activeTabAtom);
   const [page, setPage] = useState(1);
@@ -159,6 +161,7 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: string 
                       variant="filled"
                       color={theme.primaryColor}
                       onClick={() => {
+                        keepExplorerTab();
                         createTab({
                           tab: {
                             name: `${game.white} - ${game.black}`,

@@ -167,6 +167,7 @@ fn main() {
             edit_db_info,
             delete_db_game,
             write_db_game,
+            db::add_db_game,
             delete_database,
             export_to_pgn,
             db::collection::collection_ids,

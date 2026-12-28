@@ -40,6 +40,7 @@ use duckdb::{params, Connection};
 use futures_util::future::BoxFuture;
 use once_cell::sync::Lazy;
 use pgn_reader::{Reader, SanPlus, Skip, Visitor};
+use rand::{rngs::StdRng, seq::SliceRandom, SeedableRng};
 use serde::{Deserialize, Serialize};
 use shakmaty::{
     attacks, fen::Fen, uci::UciMove, Bitboard, Board, CastlingMode, Chess, Color, EnPassantMode,
@@ -141,13 +142,19 @@ const SCAN_JUMP: f64 = 0.3;
 /// as long as nothing else wins. (Lichess has many of those too.)
 const SCAN_MATE: i32 = 3;
 
-/// Averages used for estimates, from 302 games of a 450-rated player: 49 puzzles
+/// Averages used for estimates, from 302 games of a 450-rated player: 232 puzzles
 /// from 16,448 positions.
-const TYPICAL_YIELD: f64 = 0.003;
+const TYPICAL_YIELD: f64 = 0.014;
 /// Cheap and full-size searches spent on candidates, per position.
-const TYPICAL_SIFTS: f64 = 0.125;
-const TYPICAL_CHECKS: f64 = 0.065;
+const TYPICAL_SIFTS: f64 = 0.13;
+const TYPICAL_CHECKS: f64 = 0.08;
 const TYPICAL_RATING_SECONDS: f64 = 0.06;
+
+/// How long an estimate tries out the games themselves...
+const PROBE_TIME: Duration = Duration::from_secs(5);
+/// ...and how many standard deviations below the likeliest number it then stays, so
+/// that about nine runs in ten find at least as many puzzles as it said.
+const CAUTION: f64 = 1.2;
 
 const SCAN_BASE_NODES: u64 = 8_000;
 const SCAN_SHARE: f64 = 0.1;
@@ -667,9 +674,6 @@ enum Rejected {
     NotUnique,
     /// The line stops being unique before it has achieved anything.
     Unfinished,
-    /// One move that isn't mate, mostly taking a piece left for free. Lichess has
-    /// hardly any of those, so they couldn't be rated on its scale.
-    OneMove,
     /// Taking back a piece that was just traded off.
     Recapture,
     /// The solver was winning anyway, or little changed.
@@ -820,8 +824,6 @@ async fn solve(
     };
     Ok(if !solution.is_complete() {
         Err(Rejected::Unfinished)
-    } else if solution.moves.len() == 1 && !solution.mate {
-        Err(Rejected::OneMove)
     } else {
         Ok(solution)
     })
@@ -1291,6 +1293,8 @@ fn database_pages(app: tauri::AppHandle, options: &GeneratePuzzlesOptions) -> Fe
 struct Survey {
     games: usize,
     positions: usize,
+    /// The games looked at, in random order.
+    sample: Vec<Game>,
     /// Stretches of `SAMPLE_PLIES` positions from the middle of games, for timing
     /// the engine. (It is faster on a position that follows from the last one.)
     samples: Vec<Vec<Chess>>,
@@ -1300,6 +1304,7 @@ struct Survey {
 async fn survey(fetch: &FetchPage) -> Result<Survey, Error> {
     let (mut total, mut seen, mut plies) = (0, 0, 0);
     let mut samples = Vec::new();
+    let mut sample = Vec::new();
     let mut ratings = Vec::new();
     for page in 1..=SURVEY_PAGES {
         let Page {
@@ -1311,30 +1316,36 @@ async fn survey(fetch: &FetchPage) -> Result<Survey, Error> {
         for game in &games {
             plies += game.ply_count.unwrap_or(0).max(0) as usize;
             ratings.extend([game.white_elo, game.black_elo].into_iter().flatten());
+            let Some(game) = parse_game(game) else {
+                continue;
+            };
             if samples.len() < 64 {
-                if let Some((mut start, moves)) = main_line(&game.fen, &game.moves) {
-                    let middle = moves.len() / 2;
-                    let mut stretch = Vec::new();
-                    for (i, m) in moves.iter().enumerate().take(middle + SAMPLE_PLIES) {
-                        if i >= middle {
-                            stretch.push(start.clone());
-                        }
-                        start.play_unchecked(*m);
+                let mut position = game.start.clone();
+                let middle = game.moves.len() / 2;
+                let mut stretch = Vec::new();
+                for (i, m) in game.moves.iter().enumerate().take(middle + SAMPLE_PLIES) {
+                    if i >= middle {
+                        stretch.push(position.clone());
                     }
-                    if stretch.len() == SAMPLE_PLIES {
-                        samples.push(stretch);
-                    }
+                    position.play_unchecked(*m);
+                }
+                if stretch.len() == SAMPLE_PLIES {
+                    samples.push(stretch);
                 }
             }
+            sample.push(game);
         }
         if games.is_empty() || page as usize * PAGE_SIZE as usize >= total {
             break;
         }
     }
     ratings.retain(|rating| *rating > 0);
+    // Always the same order, so the same games give the same estimate.
+    sample.shuffle(&mut StdRng::seed_from_u64(1));
     Ok(Survey {
         games: total,
         positions: if seen == 0 { 0 } else { plies * total / seen },
+        sample,
         samples,
         average_rating: (!ratings.is_empty())
             .then(|| ratings.iter().map(|r| f64::from(*r)).sum::<f64>() / ratings.len() as f64),
@@ -2083,17 +2094,120 @@ async fn benchmark(
     Ok((speed, latency))
 }
 
-/// Stronger players hand out fewer puzzles. The measured average is from games
-/// around 450; how it falls off from there is a guess.
+/// What a quick try on some of the games gave.
+#[derive(Debug, Default, Clone, Copy)]
+struct Probe {
+    positions: usize,
+    candidates: usize,
+    /// Full-size searches spent on the candidates.
+    checks: usize,
+    puzzles: usize,
+}
+
+/// Makes puzzles from the games in the order given, with the smallest searches,
+/// for about as long as `budget`. A small set gets done completely, so its
+/// estimate is a count and not a guess.
+async fn probe(
+    engine: &Path,
+    workers: usize,
+    games: Vec<Game>,
+    budget: Duration,
+) -> Result<Probe, Error> {
+    let games = Arc::new(Mutex::new(VecDeque::from(games)));
+    let deadline = Instant::now() + budget;
+    let mut tasks = tokio::task::JoinSet::new();
+    for _ in 0..workers {
+        let (engine, games) = (engine.to_owned(), games.clone());
+        tasks.spawn(async move {
+            let mut engine = Engine::new(&engine, Arc::new(AtomicBool::new(false))).await?;
+            let mut total = Probe::default();
+            // A game that was started is finished: stopping halfway would count
+            // too few of the long ones.
+            while Instant::now() < deadline {
+                let Some(game) = games.lock().unwrap().pop_front() else {
+                    break;
+                };
+                match probe_game(&mut engine, &game).await {
+                    Ok(one) => {
+                        total.positions += one.positions;
+                        total.candidates += one.candidates;
+                        total.checks += one.checks;
+                        total.puzzles += one.puzzles;
+                    }
+                    Err(SearchError::Stopped) => break,
+                    Err(SearchError::Engine(error)) => return Err(error),
+                }
+            }
+            engine.process.quit().await;
+            Ok::<_, Error>(total)
+        });
+    }
+    let mut total = Probe::default();
+    while let Some(done) = tasks.join_next().await {
+        let done = done.map_err(|e| std::io::Error::other(e.to_string()))??;
+        total.positions += done.positions;
+        total.candidates += done.candidates;
+        total.checks += done.checks;
+        total.puzzles += done.puzzles;
+    }
+    Ok(total)
+}
+
+async fn probe_game(engine: &mut Engine, game: &Game) -> Result<Probe, SearchError> {
+    let candidates = scan(engine, game, scan_nodes(0), || ()).await?;
+    let mut probe = Probe {
+        positions: game.moves.len(),
+        candidates: candidates.len(),
+        ..Probe::default()
+    };
+    let mut taken = Vec::new();
+    for mut candidate in candidates {
+        candidate.taken.clone_from(&taken);
+        let searches = engine.searches;
+        if let Ok((_, first_move)) = check(engine, &candidate, 0).await? {
+            taken.push(first_move);
+            probe.puzzles += 1;
+        }
+        probe.checks += (engine.searches - searches).saturating_sub(1);
+    }
+    Ok(probe)
+}
+
+/// Stronger players hand out fewer puzzles: about 16 per thousand positions below 700,
+/// 11 up to 1300 and 7 above that, in 80 games each.
 fn expected_yield(average_rating: Option<f64>) -> f64 {
     let rating = average_rating.unwrap_or(1500.0);
     TYPICAL_YIELD * (1.0 - (rating - 450.0) / 3_000.0).clamp(0.3, 1.0)
 }
 
-fn estimate(survey: &Survey, workers: usize, speed: f64, latency: f64) -> PuzzleGenerationEstimate {
-    let puzzles = expected_yield(survey.average_rating);
-    let mistakes = puzzles / TYPICAL_YIELD;
-    let (sifts, checks) = (TYPICAL_SIFTS * mistakes, TYPICAL_CHECKS * mistakes);
+/// Counts what `probe` found and expects the same of the games it didn't get to.
+/// With little to go on, the usual yield weighs as much as `PRIOR` puzzles. The number
+/// of puzzles is on the low side on purpose (see `CAUTION`).
+fn estimate(
+    survey: &Survey,
+    probe: &Probe,
+    workers: usize,
+    speed: f64,
+    latency: f64,
+) -> PuzzleGenerationEstimate {
+    const PRIOR: f64 = 2.0;
+    // Longer searches drop some of the puzzles found this quickly, and find others.
+    const RECHECKED: f64 = 0.2;
+    let usual = expected_yield(survey.average_rating);
+    let mistakes = usual / TYPICAL_YIELD;
+    let (probed, prior_positions) = (probe.positions as f64, PRIOR / usual);
+    let per_position =
+        |found: f64, usual: f64| (found + usual * prior_positions) / (probed + prior_positions);
+    let positions = survey.positions as f64;
+    let found = probe.puzzles as f64;
+    let rest = per_position(found, usual) * (positions - probed).max(0.0);
+    let variance = rest + rest * rest / (found + PRIOR) + RECHECKED * found;
+    // Even if nothing turned up: longer searches may still find one.
+    let expected = (found + rest - CAUTION * variance.sqrt()).max(0.5);
+    let puzzles = expected / positions.max(1.0);
+    let sifts = per_position(probe.candidates as f64, TYPICAL_SIFTS * mistakes);
+    let checks = per_position(probe.checks as f64, TYPICAL_CHECKS * mistakes);
+
     let fixed_nodes = (1.0 + sifts) * SCAN_BASE_NODES as f64 + checks * VERIFY_BASE_NODES as f64;
     let workers_f = workers as f64;
     let overhead = fixed_nodes / speed
@@ -2121,10 +2235,12 @@ pub async fn estimate_puzzle_generation(
 ) -> Result<PuzzleGenerationEstimate, Error> {
     // Better to hear about it now than after choosing everything.
     rating_engine(&engines_json(&app)?, &options.engine).await?;
-    let survey = survey(&database_pages(app, &options)).await?;
+    let mut survey = survey(&database_pages(app, &options)).await?;
     let workers = worker_count();
     let (speed, latency) = benchmark(&options.engine, workers, &survey.samples).await?;
-    Ok(estimate(&survey, workers, speed, latency))
+    let games = std::mem::take(&mut survey.sample);
+    let probe = probe(&options.engine, workers, games, PROBE_TIME).await?;
+    Ok(estimate(&survey, &probe, workers, speed, latency))
 }
 
 /// Runs by id, including the last state of finished ones.
@@ -2414,21 +2530,52 @@ mod tests {
         let survey = Survey {
             games: 100,
             positions: 6_000,
+            sample: Vec::new(),
             samples: Vec::new(),
             average_rating: Some(450.0),
         };
         let speed = 2_000_000.0;
-        let estimate = estimate(&survey, 4, speed, 0.001);
+        let estimate = estimate(&survey, &Probe::default(), 4, speed, 0.001);
         for nodes in [10_000_u32, 250_000, 5_000_000] {
             let formula =
                 f64::from(nodes) / estimate.nodes_per_second + estimate.overhead_ms / 1000.0;
             let searched = scan_nodes(nodes) as f64 * (1.0 + TYPICAL_SIFTS)
                 + verify_nodes(nodes) as f64 * TYPICAL_CHECKS;
             let other = 0.001 * (1.0 + TYPICAL_SIFTS + TYPICAL_CHECKS) / 4.0
-                + TYPICAL_YIELD * TYPICAL_RATING_SECONDS / 4.0;
+                + estimate.puzzles_per_thousand_positions / 1000.0 * TYPICAL_RATING_SECONDS / 4.0;
             assert!((formula - (searched / speed + other)).abs() < 1e-9);
         }
         assert!(expected_yield(Some(2_800.0)) < expected_yield(Some(450.0)));
+    }
+
+    #[test]
+    fn estimates_follow_what_was_found_and_stay_low() {
+        let puzzles = |positions: usize, probed: usize, puzzles: usize| {
+            let survey = Survey {
+                games: positions / 60,
+                positions,
+                sample: Vec::new(),
+                samples: Vec::new(),
+                average_rating: Some(450.0),
+            };
+            let probe = Probe {
+                positions: probed,
+                candidates: probed / 10,
+                checks: probed / 15,
+                puzzles,
+            };
+            let estimate = estimate(&survey, &probe, 4, 2_000_000.0, 0.001);
+            estimate.puzzles_per_thousand_positions * positions as f64 / 1000.0
+        };
+        // Everything was tried: nearly the count itself.
+        let all = puzzles(950, 950, 11);
+        assert!((8.0..11.0).contains(&all), "{all}");
+        // The more was tried, the closer to the 100 that this rate gives.
+        let (some, most) = (puzzles(10_000, 1_000, 10), puzzles(10_000, 5_000, 50));
+        assert!(some < most && most < 100.0, "{some} {most}");
+        assert!(some > 50.0, "{some}");
+        assert!(puzzles(10_000, 1_000, 2) < some);
+        assert!((puzzles(60, 60, 0) - 0.5).abs() < 1e-9);
     }
 
     fn rated(fen: &str, moves: &str, themes: &[&'static str]) -> RatedPuzzle {
@@ -2490,9 +2637,7 @@ mod tests {
         drop(db);
         Connection::open(&set)
             .unwrap()
-            .execute_batch(
-                "DROP TABLE puzzle_games; UPDATE puzzles SET nb_plays = 5 WHERE id = 1",
-            )
+            .execute_batch("DROP TABLE puzzle_games; UPDATE puzzles SET nb_plays = 5 WHERE id = 1")
             .unwrap();
         let db = crate::puzzle::open_database(&set).unwrap();
         assert!(origin_of(&db, 1).unwrap().is_none());
@@ -2654,6 +2799,142 @@ mod tests {
         let (puzzles, _, status) = result.unwrap();
         assert!(puzzles.is_empty() && status.finished && status.cancelled);
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    /// Compares the estimate with a real run, for sets of `CHUNK` games from
+    /// `GAMES`: a file with a start position, a tab and the moves on every line.
+    /// Needs `ENGINE`; `NODES` and `KYDNO_PUZZLE_WORKERS` are optional.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs an engine and a file of games"]
+    async fn estimates_match_runs() {
+        let engine = PathBuf::from(env("ENGINE"));
+        let nodes = std::env::var("NODES").map_or(250_000, |n| n.parse().unwrap());
+        let size: usize = env("CHUNK").parse().unwrap();
+        let games: Vec<NormalizedGame> = std::fs::read_to_string(env("GAMES"))
+            .unwrap()
+            .lines()
+            .filter_map(|line| {
+                let (fen, moves) = line.split_once('\t').unwrap();
+                let ply_count = main_line(fen, moves)?.1.len() as i32;
+                Some(NormalizedGame {
+                    fen: fen.to_owned(),
+                    ply_count: Some(ply_count),
+                    moves: moves.to_owned(),
+                    ..a_game()
+                })
+            })
+            .collect();
+        for chunk in games.chunks(size) {
+            let fetch = |games: Vec<NormalizedGame>| -> FetchPage {
+                Box::new(move |page| {
+                    let total = games.len();
+                    let from = ((page - 1) as usize * PAGE_SIZE as usize).min(total);
+                    let games = games[from..total.min(from + PAGE_SIZE as usize)].to_vec();
+                    Box::pin(async move { Ok(Page { games, total }) })
+                })
+            };
+            let workers = worker_count();
+            let mut survey = survey(&fetch(chunk.to_vec())).await.unwrap();
+            let (speed, latency) = benchmark(&engine, workers, &survey.samples).await.unwrap();
+            let sample = std::mem::take(&mut survey.sample);
+            let probe = probe(&engine, workers, sample, PROBE_TIME).await.unwrap();
+            let guess = estimate(&survey, &probe, workers, speed, latency);
+            let settings = Run {
+                engine: engine.clone(),
+                nodes,
+                max_puzzles: usize::MAX,
+                workers,
+                positions: survey.positions,
+                expected_yield: 0.003,
+            };
+            let rater = PuzzleRater::new(&engine).await.unwrap();
+            let cancel = AtomicBool::new(false);
+            let started = Instant::now();
+            let games = fetch(chunk.to_vec());
+            let (found, counts, status) =
+                run(settings, games, HashSet::new(), rater, &cancel, |_| ())
+                    .await
+                    .unwrap();
+            let one_move = found.iter().filter(|p| p.puzzle.moves.len() == 2);
+            let per_position =
+                f64::from(nodes) / guess.nodes_per_second + guess.overhead_ms / 1000.0;
+            println!(
+                "ROW\t{}\t{}\t{:.1}\t{}\t{}\t{:.1}\t{:.1}\t{probe:?}\t{:?}\t{}",
+                chunk.len(),
+                status.positions_done,
+                guess.puzzles_per_thousand_positions * f64::from(guess.positions) / 1000.0,
+                found.len(),
+                one_move
+                    .filter(|p| !p.puzzle.themes.contains(&"mate"))
+                    .count(),
+                per_position * f64::from(guess.positions),
+                started.elapsed().as_secs_f64(),
+                counts.rejected,
+                counts.checks,
+            );
+        }
+    }
+
+    /// Puzzles per game: what the estimate's quick try finds and what a run finds.
+    /// One line per game of `GAMES` (see `estimates_match_runs`), to try out many
+    /// combinations of games without running each. `NODES` is a list.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs an engine and a file of games"]
+    async fn puzzles_per_game() {
+        let games: Vec<Game> = std::fs::read_to_string(env("GAMES"))
+            .unwrap()
+            .lines()
+            .enumerate()
+            .filter_map(|(id, line)| {
+                let (fen, moves) = line.split_once('\t').unwrap();
+                let (start, moves) = main_line(fen, moves)?;
+                let id = id as i32;
+                Some(Game { id, start, moves })
+            })
+            .collect();
+        let (games, next) = (Arc::new(games), Arc::new(AtomicU32::new(0)));
+        let mut tasks = tokio::task::JoinSet::new();
+        for _ in 0..worker_count() {
+            let (games, next) = (games.clone(), next.clone());
+            tasks.spawn(async move {
+                let mut engine = Engine::new(Path::new(&env("ENGINE")), Arc::default())
+                    .await
+                    .unwrap();
+                while let Some(game) = games.get(next.fetch_add(1, Ordering::Relaxed) as usize) {
+                    let started = Instant::now();
+                    let quick = probe_game(&mut engine, game).await.unwrap();
+                    let mut line = format!(
+                        "GAME\t{}\t{}\t{}\t{}\t{}\t{:.3}",
+                        game.id,
+                        quick.positions,
+                        quick.candidates,
+                        quick.checks,
+                        quick.puzzles,
+                        started.elapsed().as_secs_f64(),
+                    );
+                    for nodes in env("NODES").split(',') {
+                        let nodes: u32 = nodes.parse().unwrap();
+                        let started = Instant::now();
+                        let candidates = scan(&mut engine, game, scan_nodes(nodes), || ())
+                            .await
+                            .unwrap();
+                        let mut taken = Vec::new();
+                        for mut candidate in candidates {
+                            candidate.taken.clone_from(&taken);
+                            if let Ok((_, first)) =
+                                check(&mut engine, &candidate, nodes).await.unwrap()
+                            {
+                                taken.push(first);
+                            }
+                        }
+                        line +=
+                            &format!("\t{}\t{:.3}", taken.len(), started.elapsed().as_secs_f64());
+                    }
+                    println!("{line}");
+                }
+            });
+        }
+        tasks.join_all().await;
     }
 
     fn env(name: &str) -> String {

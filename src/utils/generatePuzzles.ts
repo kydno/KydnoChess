@@ -42,7 +42,7 @@ export function puzzleCountStep(max: number): number {
     return 10 ** Math.floor(Math.log10(max) - 2);
 }
 
-/** About how many puzzles these games can give, rounded to the slider's step. */
+/** How many puzzles these games should give at least, rounded to the slider's step. */
 export function expectedPuzzles(
     estimate: Pick<PuzzleGenerationEstimate, "positions" | "puzzlesPerThousandPositions">,
 ): number {

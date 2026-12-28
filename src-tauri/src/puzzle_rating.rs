@@ -60,7 +60,11 @@ impl PuzzleRater {
     /// opponent's, then solver/opponent alternate (Lichess puzzle format).
     pub async fn rate(&mut self, fen: &str, moves: &[String]) -> Result<PuzzleRating, String> {
         let features = self.features(fen, moves).await?;
-        Ok(self.model.rate(&features.values))
+        let mut rating = self.model.rate(&features.values);
+        if is_one_move_win(&Line::parse(fen, moves)?) {
+            rating.deviation = (f64::from(rating.deviation) * ONE_MOVE_DOUBT).min(500.0) as i32;
+        }
+        Ok(rating)
     }
 
     async fn features(&mut self, fen: &str, moves: &[String]) -> Result<Features, String> {
@@ -79,6 +83,15 @@ impl PuzzleRater {
 
 // ---------------------------------------------------------------------------
 // The puzzle line
+
+/// The model saw few single moves that win something other than the game: on 2,548 of
+/// them, 60% of its ratings were within the deviation it gave, against 71% of all
+/// puzzles. This much more makes it 71% too.
+const ONE_MOVE_DOUBT: f64 = 1.25;
+
+fn is_one_move_win(line: &Line) -> bool {
+    line.moves.len() == 2 && !line.positions[2].is_checkmate()
+}
 
 struct Line {
     /// positions[i] is the position before moves[i]; one more at the end.
@@ -1234,6 +1247,22 @@ mod tests {
         assert!(Line::parse(fen, &strings("f8f7 xyz")).is_err());
         assert!(Line::parse("not a fen", &strings(EASY.1)).is_err());
         assert!(Line::parse(fen, &strings(EASY.1)).is_ok());
+    }
+
+    #[test]
+    fn tells_one_move_wins_from_mates() {
+        let line = |fen: &str, moves: &str| {
+            let moves: Vec<String> = moves.split(' ').map(str::to_owned).collect();
+            is_one_move_win(&Line::parse(fen, &moves).unwrap())
+        };
+        // Black leaves a rook to the knight; then a scholar's mate.
+        assert!(line("4k2r/8/8/6N1/8/8/8/4K3 b - - 0 1", "h8h7 g5h7"));
+        let mate = "r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3";
+        assert!(!line(mate, "g8f6 h5f7"));
+        assert!(!line(
+            "4k2r/8/8/6N1/8/8/8/4K3 b - - 0 1",
+            "h8h7 g5h7 e8e7 h7g5"
+        ));
     }
 
     #[test]

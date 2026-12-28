@@ -5,6 +5,7 @@ import { INITIAL_FEN } from "chessops/fen";
 import { useAtom, useSetAtom, useStore } from "jotai";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useKeepExplorerTab } from "@/components/databases/useKeepExplorerTab";
 import {
   activeTabAtom,
   tabsAtom,
@@ -31,6 +32,7 @@ function OpeningsPanel({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const keepExplorerTab = useKeepExplorerTab();
   const store = useStore();
   const [, setTabs] = useAtom(tabsAtom);
   const [, setActiveTab] = useAtom(activeTabAtom);
@@ -46,6 +48,7 @@ function OpeningsPanel({
       setReferenceDatabase(source.file);
     }
 
+    keepExplorerTab();
     const tabId = await createTab({
       tab: {
         name: `${playerName} ${color === "white" ? "White" : "Black"} Database`,

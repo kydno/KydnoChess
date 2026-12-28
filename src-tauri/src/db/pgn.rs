@@ -23,8 +23,8 @@ pub struct Headers {
     round: Option<String>,
     fen: Option<String>,
 
-    white: Option<String>,
-    black: Option<String>,
+    pub white: Option<String>,
+    pub black: Option<String>,
     white_rating: Option<i16>,
     black_rating: Option<i16>,
     white_title: Option<String>,

@@ -29,7 +29,7 @@ export interface DatabaseViewStore {
         activeTab: "games" | "leaderboard";
     };
 
-    /** Show only `file` among `allFiles` (opening one database). */
+    /** Open one database: only `file` among `allFiles`, from its first game, unfiltered. */
     showOnlySource: (file: string, allFiles: string[]) => void;
     /** Make sure `file` is shown, keeping the other choices. */
     includeSource: (file: string) => void;
@@ -124,8 +124,12 @@ export const activeDatabaseViewStore = createStore<DatabaseViewStore>()(
                 set(
                     produce((state: Draft<DatabaseViewStore>) => {
                         state.excludedSources = allFiles.filter((f) => f !== file);
-                        state.games = resetPage(state.games);
+                        // Filters and picks left from another database would hide this one's games.
+                        state.activeTab = "games";
+                        state.games.query = defaultGamesState.query;
                         state.games.selectedGame = undefined;
+                        state.players = defaultPlayersState;
+                        state.tournaments = defaultTournamentState;
                     }),
                 );
             },

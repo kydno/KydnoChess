@@ -38,6 +38,7 @@ import {
   defaultPanelTabAtom,
   enableBoardScrollAtom,
   eraseDrawablesOnClickAtom,
+  keepExplorerTabAtom,
   forcedEnPassantAtom,
   materialDisplayAtom,
   moveHighlightAtom,
@@ -400,6 +401,15 @@ export default function Page() {
             }
           />
         ),
+      },
+      {
+        id: "keep-explorer-tab",
+        category: "board",
+        title: "Keep the explorer open",
+        description:
+          "Opening a game from Databases gives it its own tab and keeps the explorer in a tab beside it.",
+        keywords: ["explorer", "database", "databases", "game", "open", "tab"],
+        render: () => <SettingsSwitch atom={keepExplorerTabAtom} />,
       },
       // Input settings
       {

@@ -15,6 +15,11 @@ export interface Puzzle {
     popularity: number;
     nb_plays: number;
     completion: Completion;
+    /**
+     * Set when a hint was the first thing to go wrong, which counts as "incorrect": "used" until
+     * it's solved without a wrong move ("solved"), or cleared by a wrong move or the solution.
+     */
+    hint?: "used" | "solved";
     timeSpent?: number;
     themes?: string[];
     /** File of the set it came from. Missing in sessions from before this was recorded. */

@@ -385,7 +385,7 @@ function SetupForm({
   if (chosenName !== null && !fileName) nameError = "Enter a name";
   else if (isLichessSet) nameError = "That's a Lichess set. Pick another name.";
 
-  // A real benchmark (1-2 s), so once per choice; dragging only does arithmetic.
+  // Tries out some of the games (up to 7 s), so once per choice; dragging only does arithmetic.
   const {
     data: estimate,
     error: estimateError,
@@ -413,7 +413,7 @@ function SetupForm({
   const maxPuzzles = estimate ? expectedPuzzles(estimate) : 0;
   const step = puzzleCountStep(maxPuzzles);
   const puzzles = Math.min(Math.max(chosenCount ?? DEFAULT_PUZZLE_COUNT, 1), maxPuzzles);
-  // `maxPuzzles` is only a guess, so the end of the slider means no limit at all.
+  // `maxPuzzles` is a careful guess, so the end of the slider means no limit at all.
   const asManyAsPossible = puzzles === maxPuzzles;
   const seconds = estimate
     ? estimateSeconds(estimate, nodes, asManyAsPossible ? Infinity : puzzles)
@@ -441,7 +441,11 @@ function SetupForm({
   let yieldText = "Counting your games…";
   if (estimate) {
     yieldText = `${count(estimate.games, "game")}, ${count(estimate.positions, "move")}, ${
-      maxPuzzles > 0 ? `about ${count(maxPuzzles, "puzzle")}` : "too few to make puzzles from"
+      maxPuzzles > 1
+        ? `likely ${formatNumber(maxPuzzles)} or more puzzles`
+        : maxPuzzles === 1
+          ? "maybe a puzzle or two"
+          : "too few to make puzzles from"
     }`;
   } else if (estimateError && !estimating) yieldText = count(db.game_count, "game");
 
@@ -563,7 +567,7 @@ function SetupForm({
             <Group gap="xs">
               <Loader size="xs" />
               <Text size="sm" c="dimmed">
-                Timing {engine.name}…
+                Trying out your games…
               </Text>
             </Group>
           ) : (

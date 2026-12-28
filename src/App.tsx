@@ -64,6 +64,8 @@ import ErrorComponent from "@/components/ErrorComponent";
 import { getDatabasesDir, getDocumentDir, getEnginesDir, getPuzzlesDir } from "@/utils/directories";
 import { initUserAgent } from "@/utils/http";
 import { IS_WEB } from "@/utils/platform";
+import { backfillPlayedGames } from "@/utils/playedGames";
+import { recentGamesAtom } from "@/state/recentGames";
 import { routeTree } from "./routeTree.gen";
 
 export type Dirs = {
@@ -148,6 +150,10 @@ function useAppStartup() {
     const startupSequence = async () => {
       await commands.closeSplashscreen();
       await initUserAgent();
+
+      backfillPlayedGames(getDefaultStore().get(recentGamesAtom)).catch((e) =>
+        error(`Failed to save earlier games: ${e}`),
+      );
 
       const detach = await attachConsole();
       info("React app started successfully");

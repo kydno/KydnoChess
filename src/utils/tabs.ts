@@ -60,7 +60,7 @@ const gameOriginSchema = z.discriminatedUnion("kind", [
 export const tabSchema = z.object({
     name: z.string(),
     value: z.string(),
-    type: z.enum(["new", "play", "analysis", "puzzles"]),
+    type: z.enum(["new", "play", "analysis", "puzzles", "databases"]),
     gameOrigin: gameOriginSchema,
 });
 
@@ -174,6 +174,18 @@ export async function createTab({
     });
     setActiveTab(id);
     return id;
+}
+
+/** The tabs with one for the database explorer, which takes the place of a lone empty tab. */
+export function withExplorerTab(tabs: Tab[]): Tab[] {
+    if (tabs.some((tab) => tab.type === "databases")) return tabs;
+    const explorer: Tab = {
+        name: "Databases.Title",
+        value: genID(),
+        type: "databases",
+        gameOrigin: { kind: "none" },
+    };
+    return tabs.length === 1 && tabs[0].type === "new" ? [explorer] : [...tabs, explorer];
 }
 
 export async function isInTempDir(filePath: string): Promise<boolean> {

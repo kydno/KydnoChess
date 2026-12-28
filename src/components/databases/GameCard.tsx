@@ -21,6 +21,7 @@ import { preAnalysisRequestedFamily } from "@/state/preAnalysis";
 import { createTab } from "@/utils/tabs";
 import GamePreview from "./GamePreview";
 import GameInfo from "../common/GameInfo";
+import { useKeepExplorerTab } from "./useKeepExplorerTab";
 
 function GameCard({
   game,
@@ -33,6 +34,7 @@ function GameCard({
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const keepExplorerTab = useKeepExplorerTab();
   const { mutate: globalMutate } = useSWRConfig();
 
   const [, setTabs] = useAtom(tabsAtom);
@@ -50,6 +52,7 @@ function GameCard({
               size="xs"
               leftSection={<IconZoomCheck size="1rem" stroke={1.5} />}
               onClick={async () => {
+                keepExplorerTab();
                 const id = await createTab({
                   tab: {
                     name: `${game.white} - ${game.black}`,

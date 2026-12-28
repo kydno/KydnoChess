@@ -6,7 +6,7 @@ import type { ReviewExtras } from "@/utils/review";
 import type { GameHeaders } from "@/utils/treeReducer";
 
 const SCALE_LABEL: Record<RatingScaleName, string> = {
-  "chess.com": "chess.com",
+  "chess.com": "Chess.com",
   lichess: "Lichess",
 };
 

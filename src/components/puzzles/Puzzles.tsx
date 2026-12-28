@@ -66,6 +66,7 @@ import { type Completion, getPuzzleDatabases, type Puzzle } from "@/utils/puzzle
 import { findPuzzleGame, openPuzzleGame } from "@/utils/puzzleGames";
 import { drawPuzzle, puzzleSetName } from "@/utils/puzzleSets";
 import { puzzleKey, shownCount, withHistory } from "@/utils/puzzleHistory";
+import { userPuzzleRating } from "@/utils/puzzleRating";
 import { createTab } from "@/utils/tabs";
 import { defaultTree } from "@/utils/treeReducer";
 import { markBoardDefaulted } from "../boards/BoardAnalysis";
@@ -82,6 +83,7 @@ import PuzzleSetPicker from "./PuzzleSetPicker";
 import PuzzleTimer from "./PuzzleTimer";
 import { usePuzzleSession } from "./usePuzzleSession";
 import { usePuzzleTimer } from "./usePuzzleTimer";
+import UserRating from "./UserRating";
 
 function Puzzles({ id }: { id: string }) {
   const { t } = useTranslation();
@@ -170,6 +172,14 @@ function Puzzles({ id }: { id: string }) {
   }
 
   const medianMs = medianSolveMs(allPuzzles);
+
+  const openKey = puzzles[currentPuzzle] && puzzleKey(puzzles[currentPuzzle]);
+  const userRating = useMemo(
+    () =>
+      // Hinted but still being solved: no result yet.
+      userPuzzleRating(allPuzzles.filter((p) => p.hint !== "used" || puzzleKey(p) !== openKey)),
+    [allPuzzles, openKey],
+  );
 
   const [hint, setHint] = useState<Hint | null>(null);
 
@@ -323,7 +333,10 @@ function Puzzles({ id }: { id: string }) {
           ),
         );
       }
-      updatePuzzle(currentPuzzle, { completion, timeSpent });
+      const hint = completion === "incorrect" && failure === "hint" ? "used" : undefined;
+      updatePuzzle(currentPuzzle, { completion, timeSpent, hint });
+    } else if (puzzle.hint === "used") {
+      updatePuzzle(currentPuzzle, { hint: completion === "correct" ? "solved" : undefined });
     }
 
     // Older entries don't say which set they came from; with one set there is no doubt.
@@ -463,7 +476,7 @@ function Puzzles({ id }: { id: string }) {
             />
             <ConfirmModal
               title="Clear puzzle history?"
-              description={`This deletes the results of all ${history.length} puzzles you've done.`}
+              description={`This deletes the results of all ${history.length} puzzles you've done, and your puzzle rating starts over.`}
               opened={clearingHistory}
               onClose={() => setClearingHistory(false)}
               onConfirm={() => {
@@ -601,14 +614,7 @@ function Puzzles({ id }: { id: string }) {
               </Accordion.Item>
             </Accordion>
             <Group grow>
-              <Paper withBorder p="xs">
-                <Text size="xs" c="dimmed">
-                  {t("Puzzle.Rating")}
-                </Text>
-                <Text fw={700} size="lg">
-                  {isPuzzleIncomplete && hideRating && puzzle?.rating ? "?" : puzzle?.rating || "-"}
-                </Text>
-              </Paper>
+              <UserRating {...userRating} />
 
               {trackTime && <PuzzleTimer readTimer={readTimer} storedMs={puzzle?.timeSpent ?? 0} />}
 
@@ -697,6 +703,8 @@ function Puzzles({ id }: { id: string }) {
                   {puzzle?.db && (
                     <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
                       {puzzleSetName(puzzle.db)}
+                      {/* The history below, with the puzzles' ratings, has no room here. */}
+                      {isCompact && !(hideRating && isPuzzleIncomplete) && ` · ${puzzle.rating}`}
                     </Text>
                   )}
                 </div>
@@ -709,7 +717,7 @@ function Puzzles({ id }: { id: string }) {
             </Group>
             <Group mt="sm" gap="xs">
               {/* A solved puzzle has nothing left to hint at. */}
-              {puzzle?.completion !== "correct" && (
+              {puzzle?.completion !== "correct" && puzzle?.hint !== "solved" && (
                 <Button
                   flex="1 1 auto"
                   px="xs"
@@ -742,7 +750,7 @@ function Puzzles({ id }: { id: string }) {
                   const abortController = new AbortController();
                   solutionAbortRef.current = abortController;
 
-                  if (isPuzzleIncomplete) {
+                  if (isPuzzleIncomplete || puzzle.hint === "used") {
                     void changeCompletion("incorrect", "solution");
                   }
                   setIsPlayingSolution(true);
@@ -790,18 +798,14 @@ function Puzzles({ id }: { id: string }) {
                 withBorder
                 p="md"
                 mih="5.25rem"
-                style={{ flexShrink: 1000, display: "flex", flexDirection: "column" }}
+                style={{ flex: "1 1000 6rem", display: "flex", flexDirection: "column" }}
               >
-                <ScrollArea.Autosize
-                  mah="7rem"
-                  mih={0}
-                  offsetScrollbars
-                  viewportRef={historyViewport}
-                >
+                <ScrollArea flex={1} mih={0} offsetScrollbars viewportRef={historyViewport}>
                   <ChallengeHistory
                     challenges={allPuzzles.toReversed().map((p) => ({
                       key: puzzleKey(p),
                       completion: p.completion,
+                      hint: p.hint,
                       label: p.rating?.toString() ?? "-",
                       isCurrent: puzzle !== undefined && puzzleKey(p) === puzzleKey(puzzle),
                       onSelect: () => openPuzzle(p),
@@ -809,9 +813,10 @@ function Puzzles({ id }: { id: string }) {
                     shown={shownCount(allPuzzles, puzzles)}
                     onClear={() => setClearingHistory(true)}
                   />
-                </ScrollArea.Autosize>
+                </ScrollArea>
               </Paper>
-              <Stack gap={0} mih={0} style={{ flex: "1 0 5rem" }}>
+              {/* Puzzles are short: a quarter of the room left goes to the history instead. */}
+              <Stack gap={0} mih="5rem" style={{ flex: "3 0 0" }}>
                 <GameNotation />
               </Stack>
             </>
