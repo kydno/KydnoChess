@@ -17,11 +17,6 @@ export type EloRow = {
     games: number;
 };
 
-export type LlmElo = EloRow & {
-    /** The rating was measured at a different effort level than the one asked for. */
-    otherEffort: boolean;
-};
-
 /** One spelling per model: "anthropic/claude-opus-5.6:batch" and "claude-opus-5-6" match. */
 export function modelKey(id: string): string {
     return id
@@ -68,26 +63,30 @@ export async function fetchLeaderboard(): Promise<EloRow[]> {
     return parseLeaderboard(await res.json());
 }
 
+/** The rating of `modelId` measured at exactly this level, if there is one. */
+export function findExactElo(
+    rows: EloRow[],
+    modelId: string,
+    effort: EloRow["effort"],
+): EloRow | null {
+    const key = modelKey(modelId);
+    return rows.find((r) => r.model === key && r.effort === effort) ?? null;
+}
+
 /**
  * The rating of `modelId` at `effort` (null: the model has no effort levels, so it answers
- * without thinking). Falls back to the nearest level that was tested.
+ * without thinking). Also takes a rating listed without a level, but never one measured at
+ * a different level.
  */
 export function findElo(
     rows: EloRow[],
     modelId: string,
     effort: Exclude<LlmEffort, "default"> | null,
-): LlmElo | null {
-    const key = modelKey(modelId);
-    const wanted = EFFORT_ORDER.indexOf(effort ?? "none");
-    const distance = (row: EloRow) => {
-        if (row.effort === null) return 0;
-        if (row.effort === "thinking") return wanted === 0 ? 10 : 0.5;
-        const steps = Math.abs(EFFORT_ORDER.indexOf(row.effort) - wanted);
-        // Thinking or not matters more than how much.
-        return steps && (row.effort === "none" || wanted === 0) ? steps + 10 : steps;
-    };
-    const best = rows
-        .filter((r) => r.model === key)
-        .sort((a, b) => distance(a) - distance(b) || b.games - a.games)[0];
-    return best ? { ...best, otherEffort: distance(best) > 0 } : null;
+): EloRow | null {
+    const level = effort ?? "none";
+    return (
+        findExactElo(rows, modelId, level) ??
+        (level === "none" ? null : findExactElo(rows, modelId, "thinking")) ??
+        findExactElo(rows, modelId, null)
+    );
 }

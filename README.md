@@ -24,6 +24,9 @@ position search. On top of that it adds the following.
 - Background pre-analysis of the whole game when you open it, with a live
   "~x seconds left" estimate. "Analyzed with <engine> · N nodes", and
   **Analyze again** re-runs it with your current default.
+- **Played like** estimates the rating each player performed at, on the chess.com or
+  Lichess scale. It needs Stockfish. One game says little: on 1,527 test games it was
+  about 215 points off on average, and players above 800 usually come out too low.
 
 **Explain why (AI)**
 
@@ -31,8 +34,9 @@ position search. On top of that it adds the following.
   the best move. It gets the game, the review and fresh engine lines.
 - Explanations stack per move and show up on every move they mention.
   Ask follow-up questions in place. They are saved with the game until you delete them.
-- Pick the model and how hard it thinks. The picker shows how well that model plays
-  chess by itself, from the [LLM Chess Benchmark](https://chessbenchllm.onrender.com/).
+- Pick the model and how hard it thinks. The picker shows how well each model plays
+  chess by itself at each effort level it was tested at, from the
+  [LLM Chess Benchmark](https://chessbenchllm.onrender.com/).
 
 **Puzzles**
 

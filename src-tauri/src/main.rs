@@ -19,6 +19,7 @@ mod progress;
 mod puzzle;
 mod puzzle_generate;
 mod puzzle_rating;
+mod quick_evals;
 mod sound;
 mod web;
 
@@ -188,6 +189,7 @@ fn main() {
             estimate_puzzle_generation,
             generate_puzzles,
             find_puzzle_game,
+            quick_evals::quick_evals,
             get_puzzle_generation,
             start_game,
             get_game_state,

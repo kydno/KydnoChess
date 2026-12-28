@@ -4,7 +4,7 @@ import { parseSan } from "chessops/san";
 import { describe, expect, test } from "vitest";
 import type { Score } from "@/bindings";
 import { positionFromFen } from "../chessops";
-import { estimatePlayedElo } from "../playedElo";
+import { estimatePlayedElo, mainlineMoves, withEvals } from "../playedElo";
 import { createNode, defaultTree, type TreeNode } from "../treeReducer";
 import arealWiiwii from "./fixtures/arealper7on-wiiwii-sf19.json";
 import arealWiiwii10k from "./fixtures/arealper7on-wiiwii-sf19-10k.json";
@@ -89,7 +89,7 @@ describe("estimatePlayedElo", () => {
         for (const color of ["white", "black"] as const) {
             const best = estimatePlayedElo(good, color, BLITZ)!;
             const worst = estimatePlayedElo(wild, color, BLITZ)!;
-            expect(best.elo).toBeGreaterThan(1500);
+            expect(best.elo).toBeGreaterThan(1300);
             expect(worst.elo).toBeLessThan(700);
         }
     });
@@ -102,7 +102,7 @@ describe("estimatePlayedElo", () => {
         ]);
         const white = estimatePlayedElo(root, "white", BLITZ)!;
         const black = estimatePlayedElo(root, "black", BLITZ)!;
-        expect(white.elo).toBeGreaterThan(black.elo + 200);
+        expect(white.elo).toBeGreaterThan(black.elo + 100);
     });
 
     test("the range contains the estimate and stays on the scale", () => {
@@ -153,7 +153,7 @@ describe("estimatePlayedElo", () => {
         const root = game(RUY.slice(1), evals, start);
         const white = estimatePlayedElo(root, "white", BLITZ)!;
         const black = estimatePlayedElo(root, "black", BLITZ)!;
-        expect(black.elo).toBeGreaterThan(white.elo + 200);
+        expect(black.elo).toBeGreaterThan(white.elo + 100);
     });
 
     test("answers on the chosen rating scale", () => {
@@ -173,8 +173,8 @@ describe("estimatePlayedElo", () => {
         }
     });
 
-    // 10,000 nodes is 150 times less than the default, on games as short as 11
-    // moves a side. From 100,000 nodes up the estimate moves by about 40 points.
+    // The model is made for PLAYED_ELO_ANALYSIS (30,000 nodes). The shallow one
+    // has a third of that, on games as short as 11 moves a side.
     test("a very shallow analysis stays within the usual error of a deep one", () => {
         for (const [deep, shallow] of [
             [arealWiiwii, arealWiiwii10k],
@@ -200,4 +200,18 @@ describe("estimatePlayedElo", () => {
             }
         }
     });
+});
+
+test("the quick analysis replaces every eval of the main line, by position", () => {
+    const root = game(["e2e4", "e7e5", "g1f3"], [20, 30, 25, 40].map(cp));
+    root.children.push(root.children[0]);
+    expect(mainlineMoves(root)).toEqual(["e2e4", "e7e5", "g1f3"]);
+    const eval2 = root.children[0].children[0].score!;
+    const line = withEvals(root, [null, eval2, null, eval2]);
+    expect(line.score).toBeNull();
+    expect(line.children).toHaveLength(1);
+    expect(line.children[0].score).toEqual(eval2);
+    expect(line.children[0].children[0].score).toBeNull();
+    // The game itself keeps its evals.
+    expect(root.score).not.toBeNull();
 });

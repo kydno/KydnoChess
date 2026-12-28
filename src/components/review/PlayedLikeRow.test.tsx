@@ -31,15 +31,11 @@ describe("PlayedLikeRow", () => {
     );
   });
 
-  test("doesn't blame the game while there is no model", () => {
-    const none = { white: null, black: null };
-    // Nor shows its numbers.
-    const some = { white: elo(850), black: elo(600) };
-    for (const estimates of [none, some]) {
-      expect(text({ analysed: true, estimates, built: false })).toBe(
-        "Played likeStill being built––",
-      );
-    }
+  test("doesn't blame the game while the estimate is running or has failed", () => {
+    expect(text({ analysed: true, estimates: null })).toBe("Played likeEstimating…––");
+    expect(text({ analysed: true, estimates: null, failed: true })).toBe(
+      "Played likeCouldn't run Stockfish––",
+    );
   });
 
   test("says why there is no number", () => {

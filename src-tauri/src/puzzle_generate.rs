@@ -192,7 +192,7 @@ fn worker_count() -> usize {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Score {
+pub(crate) enum Score {
     Cp(i32),
     Mate(i32),
 }
@@ -209,13 +209,13 @@ impl Score {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct Line {
-    score: Score,
+pub(crate) struct Line {
+    pub(crate) score: Score,
     pv: Vec<String>,
 }
 
 /// Reads an `info` line: (MultiPV index from 0, is only a bound, line).
-fn parse_info(text: &str) -> Option<(usize, bool, Line)> {
+pub(crate) fn parse_info(text: &str) -> Option<(usize, bool, Line)> {
     let mut words = text.split_whitespace();
     if words.next()? != "info" {
         return None;
@@ -254,7 +254,7 @@ impl From<Error> for SearchError {
 /// An engine process that stays out of the way: it runs at the lowest priority,
 /// so playing or analysing meanwhile keeps its speed. (`BaseEngine` can't do
 /// that, and keeps a log of everything sent, which adds up over a long run.)
-struct Process {
+pub(crate) struct Process {
     /// Dropping it kills the engine.
     _child: Child,
     stdin: ChildStdin,
@@ -262,7 +262,7 @@ struct Process {
 }
 
 impl Process {
-    async fn start(path: &Path) -> Result<Self, Error> {
+    pub(crate) async fn start(path: &Path) -> Result<Self, Error> {
         let mut command = Command::new(path);
         command
             .current_dir(path.parent().unwrap_or(path))
@@ -312,19 +312,19 @@ impl Process {
         Ok(process)
     }
 
-    async fn send(&mut self, text: &str) -> Result<(), Error> {
+    pub(crate) async fn send(&mut self, text: &str) -> Result<(), Error> {
         self.stdin.write_all(format!("{text}\n").as_bytes()).await?;
         Ok(())
     }
 
-    async fn read(&mut self) -> Result<String, Error> {
+    pub(crate) async fn read(&mut self) -> Result<String, Error> {
         self.lines
             .next_line()
             .await?
             .ok_or(Error::EngineDisconnected)
     }
 
-    async fn wait_for(&mut self, answer: &str) -> Result<(), Error> {
+    pub(crate) async fn wait_for(&mut self, answer: &str) -> Result<(), Error> {
         while !self.read().await?.starts_with(answer) {}
         Ok(())
     }
@@ -344,7 +344,7 @@ impl Process {
     }
 
     /// Asks the engine to exit and gives it a moment to do so.
-    async fn quit(mut self) {
+    pub(crate) async fn quit(mut self) {
         if self.send("quit").await.is_ok() {
             let exit = async { while self.read().await.is_ok() {} };
             let _ = tokio::time::timeout(Duration::from_secs(1), exit).await;
@@ -356,7 +356,7 @@ impl Process {
 /// only knows what Stockfish 19 sees, and would quietly give wrong ratings with
 /// another. The installed engine called "stockfish" comes first, then the
 /// chosen one if it turns out to be Stockfish.
-async fn rating_engine(engines_json: &Path, chosen: &Path) -> Result<PathBuf, Error> {
+pub(crate) async fn rating_engine(engines_json: &Path, chosen: &Path) -> Result<PathBuf, Error> {
     #[derive(Deserialize)]
     struct Installed {
         id: Option<String>,
@@ -385,12 +385,12 @@ async fn rating_engine(engines_json: &Path, chosen: &Path) -> Result<PathBuf, Er
         }
     }
     Err(std::io::Error::other(
-        "Rating the puzzles needs Stockfish. Install it on the Engines page and try again.",
+        "This needs Stockfish. Install it under Files → Engines and try again.",
     )
     .into())
 }
 
-fn engines_json(app: &tauri::AppHandle) -> Result<PathBuf, Error> {
+pub(crate) fn engines_json(app: &tauri::AppHandle) -> Result<PathBuf, Error> {
     Ok(app.path().app_data_dir()?.join("engines/engines.json"))
 }
 
