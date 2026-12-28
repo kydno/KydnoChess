@@ -44,7 +44,8 @@ position search. On top of that it adds the following.
 - Make puzzles from your own games: choose whose games, how many (up to as many as
   there are) and how long the engine looks. It tries some of the games first to say how
   many puzzles to expect, on the low side. Single winning moves count too. Puzzles get a
-  rating on the Lichess puzzle scale.
+  rating on the Lichess puzzle scale, estimated by a small neural network and a few quick
+  Stockfish searches: 145 points off on average on 12,000 Lichess puzzles it never saw.
 - Solve a puzzle after a hint, without a wrong move, and the history shows an orange
   lightbulb instead of a cross. It still doesn't count as solved for your accuracy.
 - You have a puzzle rating of your own, on the same scale as the puzzles'. Each result

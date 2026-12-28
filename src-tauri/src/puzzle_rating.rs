@@ -4,8 +4,9 @@
 //! from the user's own games have no such history, so this estimates it: a handful of
 //! tiny fixed-size Stockfish searches, plus features describing what the solution looks
 //! like to a person, go into a small gradient-boosted tree model trained on real Lichess
-//! puzzles. The searches use their own engine process and fixed node counts, so the
-//! rating of a puzzle never depends on the user's engine settings.
+//! puzzles. A neural network (`net`) rates the same puzzle from the boards and moves alone,
+//! and `blend` combines the two. The searches use their own engine process and fixed node
+//! counts, so the rating of a puzzle never depends on the user's engine settings.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -16,6 +17,10 @@ use shakmaty::{
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+
+mod net;
+
+use net::Net;
 
 /// Solver moves that get engine searches and detailed features. Longer solutions are
 /// still described by their length and totals.
@@ -39,6 +44,7 @@ pub struct PuzzleRater {
     /// `None` after a failed search; the next call starts a fresh process.
     engine: Option<Engine>,
     model: Model,
+    net: Net,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,18 +59,18 @@ impl PuzzleRater {
             engine_path: engine_path.to_path_buf(),
             engine: Some(Engine::start(engine_path).await?),
             model: Model::embedded()?,
+            net: Net::embedded()?,
         })
     }
 
     /// `fen` is the position BEFORE the opponent's move; `moves` are UCI, moves[0] is the
     /// opponent's, then solver/opponent alternate (Lichess puzzle format).
     pub async fn rate(&mut self, fen: &str, moves: &[String]) -> Result<PuzzleRating, String> {
+        let line = Line::parse(fen, moves)?;
+        let net = self.net.rate(&line)?;
         let features = self.features(fen, moves).await?;
-        let mut rating = self.model.rate(&features.values);
-        if is_one_move_win(&Line::parse(fen, moves)?) {
-            rating.deviation = (f64::from(rating.deviation) * ONE_MOVE_DOUBT).min(500.0) as i32;
-        }
-        Ok(rating)
+        let trees = self.model.rate(&features.values);
+        Ok(blend(trees, net, is_one_move_win(&line)))
     }
 
     async fn features(&mut self, fen: &str, moves: &[String]) -> Result<Features, String> {
@@ -81,14 +87,39 @@ impl PuzzleRater {
     }
 }
 
+/// How the ratings of the trees and the network make the final one, as `(rating - 1500) / 400`:
+/// constant, network, trees. Fitted on 14,000 puzzles neither the network nor the test saw.
+const BLEND: [f32; 3] = [-0.00534, 0.86087, 0.16879];
+/// Added to `BLEND` for one-move wins, which the trees rate worse.
+const BLEND_ONE_MOVE_WIN: [f32; 3] = [0.12561, 0.03633, 0.06523];
+/// The trees' deviation describes their own misses. The blend's are this much of it, so that
+/// about 70% of real ratings lie within the deviation.
+const DEVIATION: f32 = 0.763;
+const DEVIATION_ONE_MOVE_WIN: f32 = 0.821;
+
+fn blend(trees: PuzzleRating, net: f32, one_move_win: bool) -> PuzzleRating {
+    let inputs = [
+        1.0,
+        (net - 1500.0) / 400.0,
+        (trees.rating as f32 - 1500.0) / 400.0,
+    ];
+    let weigh = |weights: [f32; 3]| -> f32 { weights.iter().zip(inputs).map(|(w, x)| w * x).sum() };
+    let (mut rating, mut doubt) = (weigh(BLEND), DEVIATION);
+    if one_move_win {
+        rating += weigh(BLEND_ONE_MOVE_WIN);
+        doubt = DEVIATION_ONE_MOVE_WIN;
+    }
+    PuzzleRating {
+        // The range Lichess ratings come in.
+        rating: (rating * 400.0 + 1500.0).round().clamp(400.0, 3000.0) as i32,
+        deviation: (trees.deviation as f32 * doubt).round().clamp(60.0, 500.0) as i32,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The puzzle line
 
-/// The model saw few single moves that win something other than the game: on 2,548 of
-/// them, 60% of its ratings were within the deviation it gave, against 71% of all
-/// puzzles. This much more makes it 71% too.
-const ONE_MOVE_DOUBT: f64 = 1.25;
-
+/// A single move that wins something other than the game. Lichess has few of these.
 fn is_one_move_win(line: &Line) -> bool {
     line.moves.len() == 2 && !line.positions[2].is_checkmate()
 }
@@ -1263,6 +1294,21 @@ mod tests {
             "4k2r/8/8/6N1/8/8/8/4K3 b - - 0 1",
             "h8h7 g5h7 e8e7 h7g5"
         ));
+    }
+
+    #[test]
+    fn blends_trees_and_network() {
+        let trees = PuzzleRating {
+            rating: 1500,
+            deviation: 200,
+        };
+        let low = blend(trees, 1100.0, false);
+        let high = blend(trees, 1900.0, false);
+        // The network counts for more than the trees, but not for everything.
+        assert!((1100..1300).contains(&low.rating), "{low:?}");
+        assert!((1700..1900).contains(&high.rating), "{high:?}");
+        assert!(high.deviation < trees.deviation);
+        assert!(blend(trees, 9000.0, true).rating <= 3000);
     }
 
     #[test]
