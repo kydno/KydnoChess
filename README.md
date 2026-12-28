@@ -134,7 +134,8 @@ it lands on `main` as one normal release. See [CLAUDE.md](./CLAUDE.md) for detai
 ## Credits
 
 Built on [En Croissant](https://www.encroissant.org) by Francisco Salgueiro and
-contributors. If you'd like to support the original project, you can do so
+contributors, including their fixes up to 20 December 2026 that don't change how the app
+looks. If you'd like to support the original project, you can do so
 [here](https://encroissant.org/support). Chess engines:
 [Leela Chess Zero](https://lczero.org) and [Maia](https://maiachess.com).
 

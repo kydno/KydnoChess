@@ -160,9 +160,9 @@ function TournamentCard({ tournament, file }: { tournament: Event; file: string 
                     <ActionIcon
                       variant="filled"
                       color={theme.primaryColor}
-                      onClick={() => {
+                      onClick={async () => {
                         keepExplorerTab();
-                        createTab({
+                        await createTab({
                           tab: {
                             name: `${game.white} - ${game.black}`,
                             type: "analysis",

@@ -125,9 +125,9 @@ function GameTable() {
           highlightOnHover
           records={games}
           fetching={isLoading}
-          onRowDoubleClick={({ record }) => {
+          onRowDoubleClick={async ({ record }) => {
             keepExplorerTab();
-            void createTab({
+            await createTab({
               tab: {
                 name: `${record.white} - ${record.black}`,
                 type: "analysis",

@@ -33,6 +33,7 @@ import { getNodeAtPath } from "@/utils/treeReducer";
 import AnnotationHint from "../boards/AnnotationHint";
 import PromotionModal from "../boards/PromotionModal";
 import { useClearDrawingsOnClick } from "../boards/useClearDrawingsOnClick";
+import { usePendingPromotion } from "../boards/usePendingPromotion";
 import { TreeStateContext } from "../common/TreeStateContext";
 import { type Hint, hintShapes } from "./hint";
 
@@ -97,7 +98,7 @@ function PuzzleBoard({
       ? "black"
       : "white"
     : "white";
-  const [pendingMove, setPendingMove] = useState<NormalMove | null>(null);
+  const [pendingMove, setPendingMove] = usePendingPromotion(currentNode.fen);
 
   const [lastWrongMove, setLastWrongMove] = useState<WrongMove | null>(null);
   // Navigating away (arrows, View Solution) drops the wrong move right away.
