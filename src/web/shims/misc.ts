@@ -1,16 +1,8 @@
 // Desktop-only plugins with no browser equivalent.
 
-// plugin-updater
-export async function check(_opts?: unknown) {
-    return null;
-}
-
 // plugin-process
 export async function exit(_code?: number) {
     window.close();
-}
-export async function relaunch() {
-    location.reload();
 }
 
 // plugin-deep-link

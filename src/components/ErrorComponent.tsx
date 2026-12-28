@@ -62,7 +62,6 @@ export default function ErrorComponent({ error }: { error: unknown }) {
                 target="_blank"
               />
             ),
-            discord: <Anchor href="https://discord.com/invite/tdYzfDbSSW" target="_blank" />,
           }}
         />
       </Text>

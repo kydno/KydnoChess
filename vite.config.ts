@@ -27,7 +27,6 @@ const tauriShims: Record<string, string> = {
     "@tauri-apps/plugin-log": shim("log"),
     "@tauri-apps/plugin-http": shim("http"),
     "@tauri-apps/plugin-opener": shim("opener"),
-    "@tauri-apps/plugin-updater": shim("misc"),
     "@tauri-apps/plugin-process": shim("misc"),
     "@tauri-apps/plugin-deep-link": shim("misc"),
     "@tauri-apps/plugin-cli": shim("misc"),

@@ -11,19 +11,21 @@ Runs in your browser, served from your own machine.</p>
 
 ## What's in it
 
-KydnoChess keeps everything En Croissant does: databases, Lichess and Chess.com import,
+KydnoChess keeps most of what En Croissant does: databases, Lichess and Chess.com import,
 multi-engine UCI analysis, repertoire training with spaced repetition, puzzles and
-position search. On top of that it adds the following.
+position search. Its Game Review replaces En Croissant's report, so options such as
+marking novelties are gone. New here:
 
 **Game Review**
 
-- A Chess.com-style report for every opened game: eval graph, accuracy per player,
+- **Analyze game** gives a Chess.com-style report: eval graph, accuracy per player,
   and counts of Best, Excellent, Good, Inaccuracy, Mistake, Miss and Blunder moves.
   Click a count to jump to that move.
 - Move-quality badges on the board, including for side-line moves you try yourself.
-- Background pre-analysis of the whole game when you open it, with a live
-  "~x seconds left" estimate. "Analyzed with <engine> · N nodes", and
-  **Analyze again** re-runs it with your current default. If that hasn't changed, it
+- The whole game is analysed in the background, with a live "~x seconds left" estimate.
+  It can start by itself when you open a game (Settings → Engine Defaults, off by
+  default). "Analyzed with <engine> · N nodes" says what was used, and **Analyze
+  again** re-runs it with your current default. If that hasn't changed, it
   says so; click once more to run it again anyway.
 - **Played like** estimates the rating each player performed at, on the Chess.com or
   Lichess scale. It needs Stockfish. One game says little: on 1,527 test games it was
@@ -61,8 +63,8 @@ position search. On top of that it adds the following.
   for hints, analysis and the in-game eval bar. Your opponent is the engine you last
   played against.
 - Add engines and change their settings under **Files → Engines**.
-- Works out of the box with Lc0 networks: BT4, Little Demon 2 and Maia 1100
-  (human-like opponent).
+- Knows the ratings and best settings of the Lc0 networks BT4, Little Demon 2 and Maia
+  (human-like opponents). You download Lc0 and the networks yourself.
 - Idle engines shut down automatically, so big networks don't pile up in memory.
 
 **Play**

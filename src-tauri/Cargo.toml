@@ -1,6 +1,6 @@
 [package]
 name = "kydnochess"
-version = "1.0.9"
+version = "1.0.10"
 description = "KydnoChess: chess analysis, review and training (a fork of En Croissant)"
 authors = ["Francisco Salgueiro <fgcdbs@gmail.com>"]
 license = "GPL-3.0-only"
@@ -61,7 +61,6 @@ tauri-plugin-fs = "2.7.1"
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-os = "2.4.0"
 tauri-plugin-cli = "2.5.0"
-tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.4.0"
 tauri-plugin-log = "2.10.1"
 tauri-plugin-window-state = "2.5.0"

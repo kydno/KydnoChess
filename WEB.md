@@ -66,9 +66,9 @@ Don't expose port 1422 or 1420 to a network.
 - Drag-and-drop of PGN files from Finder isn't supported, because browsers don't
   expose real file paths. Use File → Open instead.
 - No native menu bar. The in-page title bar menu is used instead.
-- Auto-updater, deep links (`encroissant://`), and command-line file opening are no-ops.
-- There are no window minimize/maximize/close buttons, no Hide/Quit/Exit or
-  "Check for updates" menu items, and no title bar setting.
+- Deep links (`encroissant://`) and command-line file opening are no-ops.
+- There are no window minimize/maximize/close buttons, no Hide/Quit/Exit menu
+  items, and no title bar setting.
 - Shortcuts the browser keeps for itself are remapped: New tab ⌃T, Close tab ⌃W,
   Toggle tab bar ⌃⇧T, Settings ⌃, on macOS (Alt+T, Alt+W, Alt+Shift+T, Alt+, elsewhere).
 - Closing every KydnoChess tab stops all running analysis engines, just as
