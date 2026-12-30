@@ -277,7 +277,7 @@ function TrendPanel({ trend: { buckets, verdict } }: { trend: Trend }) {
                 style={{ height: `${Math.max(2, b.games * 10)}px` }}
               />
               <Text size="xs" c="dimmed" truncate>
-                {latest ? "Latest" : dayjs(b.to).format("MMM YY")}
+                {latest ? "Latest" : dayjs(b.to).format("MMM YYYY")}
               </Text>
             </div>
           );
