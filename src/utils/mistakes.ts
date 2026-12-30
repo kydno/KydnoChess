@@ -41,7 +41,7 @@ export type Mistake = {
     threatened?: boolean;
 };
 
-const VALUE: Record<Role, number> = {
+export const VALUE: Record<Role, number> = {
     pawn: 1,
     knight: 3,
     bishop: 3,
@@ -51,13 +51,13 @@ const VALUE: Record<Role, number> = {
 };
 
 /** Material a capture has to win to count: a piece for a pawn does, a bishop for a knight doesn't. */
-const MIN_GAIN = 2;
+export const MIN_GAIN = 2;
 /** Win chance (0..100) a move has to cost: a named mistake should also have mattered. */
 const MIN_COST = 10;
 /** Forced mates longer than this are too deep to call missed at this level. */
 const MAX_MATE = 3;
 
-function legalMoves(pos: Chess): Move[] {
+export function legalMoves(pos: Chess): Move[] {
     const moves: Move[] = [];
     for (const [from, dests] of pos.allDests()) {
         const pawn = pos.board.get(from)?.role === "pawn";
@@ -70,7 +70,7 @@ function legalMoves(pos: Chess): Move[] {
 }
 
 /** Piece a move takes, en passant included; castling (king takes own rook) takes nothing. */
-function capturedRole(pos: Chess, move: Move): Role | null {
+export function capturedRole(pos: Chess, move: Move): Role | null {
     if (!("from" in move)) return null;
     const target = pos.board.get(move.to);
     if (target) return target.color === pos.turn ? null : target.role;
@@ -113,6 +113,11 @@ export function opponentThreats(fen: string): Threat[] | null {
     if (!pos || pos.isCheck()) return null;
     pos.turn = opposite(pos.turn);
     pos.epSquare = undefined;
+    return threatsIn(pos);
+}
+
+/** The side to move's mates in one and captures that win a piece, most valuable first. */
+export function threatsIn(pos: Chess): Threat[] {
     const threats: Threat[] = [];
     for (const move of legalMoves(pos)) {
         const after = pos.clone();

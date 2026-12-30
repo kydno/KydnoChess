@@ -2,6 +2,7 @@ import { type Card, createEmptyCard, fsrs, type Grade, generatorParameters, Rati
 import type { NormalizedGame, Score } from "@/bindings";
 import type { Mistake, MistakeKind } from "@/utils/mistakes";
 import type { PuzzleRecord } from "@/utils/puzzleHistory";
+import { startOf } from "@/utils/practice";
 import { puzzleSetName } from "@/utils/puzzleSets";
 
 /** Pure logic of the home screen's Today section: what to fix, whether it helps, what to practise. */
@@ -193,6 +194,13 @@ export function mistakeTrend(reviewed: ReviewedGame[], kind: MistakeKind): Trend
     return { buckets, verdict: !real ? "same" : change < 0 ? "rarer" : "more" };
 }
 
+/** Sets of ten games the background review will still add to the trend. */
+export function pendingBuckets(trend: Trend, reviewed: number, reviewing: number | null): number {
+    if (reviewing === null) return 0;
+    const expected = Math.min(MAX_BUCKETS, Math.floor((reviewed + reviewing) / BUCKET));
+    return Math.max(0, expected - trend.buckets.length);
+}
+
 const sum = <T>(items: T[], of: (item: T) => number) => items.reduce((n, x) => n + of(x), 0);
 
 const SHARE_LABELS: Record<MistakeKind, string> = {
@@ -297,12 +305,17 @@ export function collectCards(
 
 // ---- Today's session ----
 
-/** About a minute each, with the threat question: ten minutes. */
+/** The most positions in one session, at about a minute each. Fewer when fewer are due. */
 export const SESSION_SIZE = 10;
-/** Room kept for missed puzzles when there are any due. */
+/** The most of your own mistakes in it. A session isn't topped up to reach a number. */
 const OWN_SHARE = 6;
 
 const endOfDay = (now: Date) => new Date(now).setHours(23, 59, 59, 999);
+/** The game one of your own mistakes was made in; null for a puzzle. */
+const gameOf = (c: PracticeCard) =>
+    c.type === "own" ? c.id.slice(0, c.id.lastIndexOf(" ")) : null;
+/** The pieces and whose move it is: the same position can come from a game and from a puzzle. */
+const positionOf = (c: PracticeCard) => startOf(c).fen.split(" ", 2).join(" ");
 const isDue = (c: PracticeCard, now: Date) => new Date(c.card.due).getTime() <= endOfDay(now);
 
 /** Whether a puzzle comes from a set made from games, not the Lichess collection. */
@@ -310,15 +323,34 @@ const fromGames = (c: PracticeCard) =>
     c.type === "puzzle" && !!c.db && !/lichess/i.test(puzzleSetName(c.db));
 
 /**
- * The next session: positions of the mistake to fix first, then missed puzzles that are due
- * (those from games before others), then your other mistakes.
+ * The cards that are due, each position once. One you have already practised that isn't due again
+ * is left out, whichever card it was on.
+ */
+export function duePositions(cards: PracticeCard[], now: Date): PracticeCard[] {
+    const seen = new Set(cards.filter((c) => !isDue(c, now)).map(positionOf));
+    const isNew = (c: PracticeCard) => {
+        const position = positionOf(c);
+        return !seen.has(position) && !!seen.add(position);
+    };
+    const all = cards.filter((c) => isDue(c, now));
+    // Your own mistakes first: they say what you played, a puzzle of the same position doesn't.
+    return [
+        ...all.filter((c) => c.type === "own").filter(isNew),
+        ...all.filter((c) => c.type === "puzzle").filter(isNew),
+    ];
+}
+
+/**
+ * The next session: a few of your mistakes, the one to fix first, then the missed puzzles that are
+ * due, those from games before others. A game gives one mistake a day: two of them a few moves apart
+ * are nearly the same board.
  */
 export function planSession(
     cards: PracticeCard[],
     kind: MistakeKind | null,
     now: Date,
 ): PracticeCard[] {
-    const due = cards.filter((c) => isDue(c, now));
+    const due = duePositions(cards, now);
     const own = due
         .filter((c) => c.type === "own")
         .toSorted((a, b) => new Date(b.card.due).getTime() - new Date(a.card.due).getTime());
@@ -331,12 +363,13 @@ export function planSession(
                 Number(fromGames(b)) - Number(fromGames(a)) ||
                 new Date(a.card.due).getTime() - new Date(b.card.due).getTime(),
         );
-    const first = main.slice(0, OWN_SHARE);
-    const session = [...first, ...puzzles.slice(0, SESSION_SIZE - first.length)];
-    const rest = [...main.slice(OWN_SHARE), ...others];
-    const filled = [...session, ...rest.slice(0, SESSION_SIZE - session.length)];
-    // Own positions stay together at the start.
-    return filled.toSorted((a, b) => Number(b.type === "own") - Number(a.type === "own"));
+    const today = now.toDateString();
+    const practised = cards.filter((c) => new Date(lastReview(c.card)).toDateString() === today);
+    const games = new Set(practised.map(gameOf));
+    const mistakes = [...main, ...others]
+        .filter((c) => !games.has(gameOf(c)) && !!games.add(gameOf(c)))
+        .slice(0, OWN_SHARE);
+    return [...mistakes, ...puzzles.slice(0, SESSION_SIZE - mistakes.length)];
 }
 
 // ---- The threat habit ----

@@ -9,6 +9,7 @@ import {
     findPattern,
     gradeCard,
     mistakeTrend,
+    pendingBuckets,
     planSession,
     type PracticeCard,
     type ReviewedGame,
@@ -32,7 +33,7 @@ function game(n: number, kinds: MistakeKind[] = [], cost = 30, threatened = fals
         mistakes: kinds.map((kind, i) => ({
             kind,
             ply: 9 + 2 * i,
-            fen: "",
+            fen: `game ${n}-${i}`,
             played: "a2a3",
             best: "b2b3",
             san: "a3",
@@ -131,7 +132,7 @@ const puzzle = (id: number, daysAgo: number, right: boolean, db = "Lichess.duckd
     ({
         id,
         db,
-        fen: "",
+        fen: `puzzle ${id}`,
         moves: ["e2e4", "e7e5"],
         rating: 800,
         completion: right ? "correct" : "incorrect",
@@ -170,7 +171,7 @@ describe("practice cards", () => {
         expect(wrong - NOW.getTime()).toBeGreaterThanOrEqual(DAY / 2);
     });
 
-    test("a session is ten long: the mistake to fix, then puzzles from games, then the rest", () => {
+    test("a full session: the mistake to fix, then puzzles, those from games first", () => {
         const history = [
             ...Array.from({ length: 5 }, (_, i) => puzzle(i, 5, false)),
             puzzle(99, 4, false, "My games.duckdb"),
@@ -188,13 +189,72 @@ describe("practice cards", () => {
         expect(session[6].id).toBe("puzzle My games.duckdb 99");
     });
 
-    test("without missed puzzles your own mistakes fill the session", () => {
+    test("your other mistakes come when the one to fix isn't due", () => {
+        const cards = collectCards(
+            [],
+            games((n) => (n < 2 ? ["hanging"] : ["freePiece"]), 4),
+            [],
+        );
+        const kinds = planSession(cards, "hanging", NOW).map((c) => c.type === "own" && c.kind);
+        expect(kinds).toEqual(["hanging", "hanging", "freePiece", "freePiece"]);
+    });
+
+    test("a session is only as long as what is due", () => {
+        const cards = collectCards(
+            [],
+            games(() => ["hanging"], 3),
+            [puzzle(1, 5, false)],
+        );
+        expect(planSession(cards, "hanging", NOW)).toHaveLength(4);
+    });
+
+    test("a position comes once a day, also when a puzzle was made from the same one", () => {
+        const fen = "r3kb1r/pppb1ppp/5q2/4p3/Qn1pP3/2PP1N2/PP2NPPP/2KR1B1R w kq - 5 11";
+        const [own] = collectCards(
+            [],
+            games(() => ["hanging"], 1),
+            [],
+        );
+        const [missed] = collectCards([], [], [puzzle(1, 5, false)]);
+        const cards = [
+            // The puzzle starts one move earlier, with the opponent's move.
+            {
+                ...missed,
+                fen: "r1b1kb1r/ppp2ppp/5q2/4p3/Qn1pP3/2PP1N2/PP2NPPP/2KR1B1R b kq - 4 10",
+                moves: ["c8d7", "a4b3"],
+            } as PracticeCard,
+            { ...own, fen } as PracticeCard,
+        ];
+        expect(planSession(cards, "hanging", NOW).map((c) => c.type)).toEqual(["own"]);
+        const done = cards.map((c) =>
+            c.type === "own" ? { ...c, card: gradeCard(c.card, false, NOW) } : c,
+        );
+        expect(planSession(done, "hanging", NOW)).toEqual([]);
+        expect(planSession(done, "hanging", new Date(NOW.getTime() + DAY))).toHaveLength(1);
+    });
+
+    test("a game gives one position a day", () => {
+        const cards = collectCards([], [game(1, ["hanging", "hanging"]), game(2, ["hanging"])], []);
+        const session = planSession(cards, "hanging", NOW);
+        expect(session.map((c) => c.id)).toEqual(["own g1 9", "own g2 9"]);
+        // The one to fix goes first, also when the game had another mistake before it.
+        const mixed = collectCards([], [game(1, ["freePiece", "hanging"])], []);
+        expect(planSession(mixed, "hanging", NOW).map((c) => c.id)).toEqual(["own g1 11"]);
+        const done = cards.map((c) =>
+            c.id === "own g1 9" ? { ...c, card: gradeCard(c.card, true, NOW) } : c,
+        );
+        expect(planSession(done, "hanging", NOW).map((c) => c.id)).toEqual(["own g2 9"]);
+        const tomorrow = new Date(NOW.getTime() + DAY);
+        expect(planSession(done, "hanging", tomorrow).map((c) => c.id)).toContain("own g1 11");
+    });
+
+    test("without missed puzzles a session is short, not topped up to ten", () => {
         const cards = collectCards(
             [],
             games(() => ["hanging"], 12),
             [],
         );
-        expect(planSession(cards, "hanging", NOW)).toHaveLength(10);
+        expect(planSession(cards, "hanging", NOW)).toHaveLength(6);
     });
 });
 
@@ -215,4 +275,15 @@ test("threat answers count for a week", () => {
         { at: now, right: false },
     ];
     expect(threatsThisWeek(answers, now)).toEqual({ right: 1, total: 2 });
+});
+
+test("the chart keeps room for bars the review still has to fill", () => {
+    const trend = mistakeTrend(
+        games(() => [], 20),
+        "hanging",
+    )!;
+    expect(pendingBuckets(trend, 20, 40)).toBe(4);
+    expect(pendingBuckets(trend, 24, 11)).toBe(1);
+    expect(pendingBuckets(trend, 20, 500)).toBe(4);
+    expect(pendingBuckets(trend, 20, null)).toBe(0);
 });

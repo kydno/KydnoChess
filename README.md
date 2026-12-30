@@ -46,11 +46,16 @@ marking novelties are gone. New here:
 - **Is it getting rarer?** shows what percentage of your moves were that mistake, for every
   ten games you played. Small ups and downs are ordinary luck, so it only says yes or no
   when the difference is bigger than that.
-- **Today's practice** takes about ten minutes: positions from that mistake first, then
-  puzzles you missed. What you miss comes back the next day, then less and less often.
-  Any move that keeps your position counts, not only the engine's favourite.
+- **Today's practice** is up to six of your own mistakes, that one first, and any puzzles
+  you missed that are due, at most ten positions. It's shorter when less is due. The
+  same position never comes twice in a day, and each game gives at most one mistake. What you miss comes back the next day, then
+  less and less often. Any move that keeps your position counts, not only the engine's
+  favourite.
 - Each position first asks **What is your opponent threatening?**, the question to ask
   before every move. The home screen shows how often you spotted it this week.
+- Everything you try stays listed beside the board, with a short reason read off the
+  position: why nothing was in danger, what a good move does, and what went wrong in your
+  game. Click a move in the list to see it played out.
 
 **Explain why (AI)**
 

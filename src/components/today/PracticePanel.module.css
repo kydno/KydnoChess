@@ -1,0 +1,99 @@
+/* As tall as the board beside it. */
+.frame {
+  width: 100%;
+  aspect-ratio: 1;
+  max-height: calc(100vh - 9rem);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-width: 32rem;
+  overflow: hidden;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+}
+
+/* A fixed height, so the buttons stay in place from one step to the next. */
+.ask {
+  display: flex;
+  flex-direction: column;
+  min-height: 11.5rem;
+  padding: 1.25rem;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-gray-0);
+}
+
+[data-mantine-color-scheme="dark"] .ask {
+  background: var(--mantine-color-dark-6);
+}
+
+.log {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 1.25rem;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.75rem 1fr;
+  gap: 0.75rem;
+  padding-bottom: 1.25rem;
+}
+
+.entry:last-child {
+  padding-bottom: 0;
+}
+
+.entry::before {
+  position: absolute;
+  top: 1.75rem;
+  bottom: 0;
+  left: 0.875rem;
+  width: 1px;
+  background: var(--mantine-color-default-border);
+  content: "";
+}
+
+.entry:last-child::before {
+  display: none;
+}
+
+.dot {
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  place-items: center;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: 50%;
+  background: var(--mantine-color-default);
+}
+
+.dot[data-tone="good"] {
+  border-color: transparent;
+  background: var(--mantine-color-teal-light);
+  color: var(--mantine-color-teal-light-color);
+}
+
+.dot[data-tone="bad"] {
+  border-color: transparent;
+  background: var(--mantine-color-red-light);
+  color: var(--mantine-color-red-light-color);
+}
+
+.dot[data-tone="later"] {
+  border-style: dashed;
+  background: none;
+}
+
+@media (max-width: 48em) {
+  .frame {
+    max-height: none;
+    aspect-ratio: auto;
+  }
+}
