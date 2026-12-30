@@ -5,7 +5,7 @@ import type { PuzzleRecord } from "@/utils/puzzleHistory";
 import { startOf } from "@/utils/practice";
 import { puzzleSetName } from "@/utils/puzzleSets";
 
-/** Pure logic of the home screen's Today section: what to fix, whether it helps, what to practise. */
+/** Pure logic of the home screen's Today section: what to fix, whether it helps, what to practice. */
 
 // ---- Reviewed games ----
 
@@ -234,7 +234,7 @@ type OwnPosition = {
 };
 type MissedPuzzle = { type: "puzzle"; fen: string; moves: string[]; rating: number; db?: string };
 
-/** Something to practise, with when it is due again. */
+/** Something to practice, with when it is due again. */
 export type PracticeCard = { id: string; card: Card } & (OwnPosition | MissedPuzzle);
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -323,7 +323,7 @@ const fromGames = (c: PracticeCard) =>
     c.type === "puzzle" && !!c.db && !/lichess/i.test(puzzleSetName(c.db));
 
 /**
- * The cards that are due, each position once. One you have already practised that isn't due again
+ * The cards that are due, each position once. One you have already practiced that isn't due again
  * is left out, whichever card it was on.
  */
 export function duePositions(cards: PracticeCard[], now: Date): PracticeCard[] {
@@ -364,8 +364,8 @@ export function planSession(
                 new Date(a.card.due).getTime() - new Date(b.card.due).getTime(),
         );
     const today = now.toDateString();
-    const practised = cards.filter((c) => new Date(lastReview(c.card)).toDateString() === today);
-    const games = new Set(practised.map(gameOf));
+    const practiced = cards.filter((c) => new Date(lastReview(c.card)).toDateString() === today);
+    const games = new Set(practiced.map(gameOf));
     const mistakes = [...main, ...others]
         .filter((c) => !games.has(gameOf(c)) && !!games.add(gameOf(c)))
         .slice(0, OWN_SHARE);

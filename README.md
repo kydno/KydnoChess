@@ -47,10 +47,10 @@ marking novelties are gone. New here:
   ten games you played. Small ups and downs are ordinary luck, so it only says yes or no
   when the difference is bigger than that.
 - **Today's practice** is up to six of your own mistakes, that one first, and any puzzles
-  you missed that are due, at most ten positions. It's shorter when less is due. The
-  same position never comes twice in a day, and each game gives at most one mistake. What you miss comes back the next day, then
-  less and less often. Any move that keeps your position counts, not only the engine's
-  favourite.
+  you missed that are due, at most ten positions. It's shorter when less is due. The same
+  position never comes twice in a day, and each game gives at most one mistake. What you
+  miss comes back the next day, then less and less often. Any move that keeps your
+  position counts, not only the engine's favorite.
 - Each position first asks **What is your opponent threatening?**, the question to ask
   before every move. The home screen shows how often you spotted it this week.
 - Everything you try stays listed beside the board, with a short reason read off the
@@ -119,7 +119,7 @@ marking novelties are gone. New here:
 
 **Board**
 
-- Coordinates inside the edge squares in the opposite square colour, Chess.com style.
+- Coordinates inside the edge squares in the opposite square color, Chess.com style.
 
 ## Run it (browser)
 

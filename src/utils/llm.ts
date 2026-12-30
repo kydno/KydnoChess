@@ -222,7 +222,7 @@ export type StreamOptions = {
 export async function streamChat(opts: StreamOptions): Promise<void> {
     const provider = detectProvider(opts.apiKey);
     if (!provider)
-        throw new Error("Unrecognised API key — use an OpenAI, Anthropic or OpenRouter key.");
+        throw new Error("Unrecognized API key — use an OpenAI, Anthropic or OpenRouter key.");
     if (provider === "anthropic") return streamAnthropic(opts);
     return streamOpenAICompatible(provider, opts);
 }
@@ -273,7 +273,7 @@ export async function listModels(
 ): Promise<{ provider: LlmProvider; models: LlmModel[] }> {
     const provider = detectProvider(apiKey);
     if (!provider)
-        throw new Error("Unrecognised API key — use an OpenAI, Anthropic or OpenRouter key.");
+        throw new Error("Unrecognized API key — use an OpenAI, Anthropic or OpenRouter key.");
     let models: LlmModel[] = [];
 
     if (provider === "anthropic") {

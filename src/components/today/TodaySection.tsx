@@ -94,13 +94,13 @@ export default function TodaySection({ tabId }: { tabId: string }) {
       : syncFailed
         ? "Couldn't check for new games"
         : null;
-  const practisedToday =
+  const practicedToday =
     lastPractice !== null && dayjs(lastPractice.at).isSame(now, "day") ? lastPractice : null;
   // What the review may still turn up keeps its place, so the page doesn't jump when it does.
   const waiting = reviewing !== null;
   const findingPending = waiting && !finding && reviewed.length < GAMES_TO_DECIDE;
   const trendPending = waiting && !trend && reviewed.length < GAMES_TO_DECIDE;
-  const hasPractice = session.length > 0 || practisedToday !== null;
+  const hasPractice = session.length > 0 || practicedToday !== null;
   const practicePending = waiting && !hasPractice;
   const showFinding = finding !== null || findingPending;
   const showTrend = trend !== null || (trendPending && showFinding);
@@ -151,8 +151,8 @@ export default function TodaySection({ tabId }: { tabId: string }) {
             <PanelHeader
               label="Today's practice"
               title={
-                practisedToday
-                  ? `Done: ${practisedToday.right} of ${practisedToday.done} right first time`
+                practicedToday
+                  ? `Done: ${practicedToday.right} of ${practicedToday.done} right first time`
                   : `About ${session.length} ${session.length === 1 ? "minute" : "minutes"}`
               }
               text={
@@ -169,7 +169,7 @@ export default function TodaySection({ tabId }: { tabId: string }) {
                   ["Puzzles you missed", puzzles],
                   [finding ? "Your other mistakes" : "Mistakes from your games", others],
                 ]}
-                again={practisedToday !== null}
+                again={practicedToday !== null}
                 onStart={startPractice}
               />
             )}
@@ -252,7 +252,7 @@ function PracticeStart({
             onClick={onStart}
             variant={again ? "light" : "filled"}
           >
-            {again ? "Practise more" : "Start practice"}
+            {again ? "Practice more" : "Start practice"}
           </Button>
         </Stack>
       </Group>

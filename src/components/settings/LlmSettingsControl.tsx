@@ -60,7 +60,7 @@ export function LlmKeyControl() {
         }}
         error={
           settings.apiKey && !provider
-            ? "Unrecognised key"
+            ? "Unrecognized key"
             : error
               ? (error as Error).message
               : undefined
