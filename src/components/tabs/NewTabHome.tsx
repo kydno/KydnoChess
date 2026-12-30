@@ -28,6 +28,7 @@ import { createTab } from "@/utils/tabs";
 import { unwrap } from "@/utils/unwrap";
 import { recentGamesAtom } from "@/state/recentGames";
 import { openRecentGame } from "@/utils/recentGames";
+import TodaySection from "../today/TodaySection";
 import { RecentGameRow } from "./RecentGameRow";
 import ImportModal from "./ImportModal";
 import ScreenshotAnalysisModal from "./ScreenshotAnalysisModal";
@@ -403,6 +404,8 @@ export default function NewTabHome({ id }: { id: string }) {
             </Card>
           ))}
         </SimpleGrid>
+
+        <TodaySection tabId={id} />
 
         <Card shadow="sm" p="md" radius="md" withBorder>
           <Text fw={600} size="lg" mb="xs">

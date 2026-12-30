@@ -3,7 +3,7 @@ import equal from "fast-deep-equal";
 import { useAtomValue, useStore as useJotaiStore, useSetAtom } from "jotai";
 import { useContext, useEffect } from "react";
 import { useStore } from "zustand";
-import { commands, events, type Score } from "@/bindings";
+import { commands } from "@/bindings";
 import { TreeStateContext } from "@/components/common/TreeStateContext";
 import { activeTabAtom, enginesAtom } from "@/state/atoms";
 import { engineDefaultsAtom } from "@/state/engineDefaults";
@@ -16,8 +16,7 @@ import {
   preAnalysisStoppedFamily,
   reanalyseNonceFamily,
 } from "@/state/preAnalysis";
-import { RECONNECTED_EVENT } from "@/web/reconnect";
-import type { EngineBest } from "@/utils/review";
+import { evaluatePosition } from "@/utils/evaluatePosition";
 import type { TreeNode } from "@/utils/treeReducer";
 import { positionFromFen } from "@/utils/chessops";
 import type { LocalEngine } from "@/utils/engines";
@@ -78,65 +77,17 @@ export default function GamePreAnalysis() {
     if (!armed || !engine || !activeTab) return;
     const tab = `${activeTab}-preanalysis`;
     let cancelled = false;
-    // "retry": the request never reached the engine (e.g. the backend restarted or
-    // the connection dropped) — try the same position again instead of giving up.
-    type Result = { score: Score; best: EngineBest | null } | null | "retry";
-    let settle: ((s: Result) => void) | null = null;
+    const abort = new AbortController();
     const skipped = new Set<string>();
 
     const evaluate = (fen: string, moves: string[]) =>
-      new Promise<Result>((outerResolve) => {
-        // After the backend connection drops and comes back, a result from
-        // before the drop is lost: ask again.
-        const onReconnect = () => {
-          unlisten.then((f) => f());
-          resolve("retry");
-        };
-        window.addEventListener(RECONNECTED_EVENT, onReconnect);
-        const resolve = (v: Result) => {
-          window.removeEventListener(RECONNECTED_EVENT, onReconnect);
-          outerResolve(v);
-        };
-        settle = resolve;
-        const unlisten = events.bestMovesPayload.listen(({ payload }) => {
-          if (payload.tab !== tab || payload.progress < 100) return;
-          if (payload.fen !== fen || !equal(payload.moves, moves)) return;
-          unlisten.then((f) => f());
-          const [first, second] = payload.bestLines;
-          if (!first) return resolve(null);
-          // The top move and the runner-up (MultiPV 2) let the review tell
-          // "Best" (the engine's choice) and "Great" (the only good move) apart.
-          resolve({
-            score: first.score as Score,
-            best: first.uciMoves[0]
-              ? { best: first.uciMoves[0], second: (second?.score as Score | undefined) ?? null }
-              : null,
-          });
-        });
-        const extraOptions = (engine.settings ?? [])
-          .filter((o) => o.name !== "MultiPV")
-          .map((o) => ({ name: o.name, value: o.value?.toString() ?? "" }));
-        extraOptions.push({ name: "MultiPV", value: "2" });
-        commands
-          .getBestMoves(
-            engine.id,
-            engine.path,
-            tab,
-            { t: "Nodes", c: analysisDefault.nodes },
-            { fen, moves, extraOptions },
-          )
-          .then(
-            (r) => {
-              if (r.status === "error") {
-                unlisten.then((f) => f());
-                resolve(null);
-              }
-            },
-            () => {
-              unlisten.then((f) => f());
-              resolve("retry");
-            },
-          );
+      evaluatePosition({
+        engine,
+        tab,
+        nodes: analysisDefault.nodes,
+        fen,
+        moves,
+        signal: abort.signal,
       });
 
     setRunning(true);
@@ -193,7 +144,7 @@ export default function GamePreAnalysis() {
     return () => {
       cancelled = true;
       setRunning(false);
-      settle?.(null);
+      abort.abort();
       void commands.killEngines(tab);
     };
   }, [

@@ -1,0 +1,27 @@
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--mantine-spacing-xs);
+  min-height: 9rem;
+}
+
+.bar {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.fill {
+  margin-block: 0.25rem;
+  border-radius: 2px 2px 0 0;
+  background: var(--mantine-color-gray-5);
+}
+
+[data-mantine-color-scheme="dark"] .fill {
+  background: var(--mantine-color-dark-3);
+}
+
+.fill[data-latest],
+[data-mantine-color-scheme="dark"] .fill[data-latest] {
+  background: var(--mantine-primary-color-filled);
+}

@@ -31,6 +31,26 @@ marking novelties are gone. New here:
   Lichess scale. It needs Stockfish. One game says little: on 1,446 Chess.com test
   games it was 200 points off on average, and players above 800 usually come out too low.
 
+**Today (home screen)**
+
+- With a linked Chess.com or Lichess account whose games you've downloaded once, the home
+  screen fetches your new games by itself and reviews your latest 60 in the background.
+  That uses one processor thread and pauses during a game, puzzle or analysis. Bullet
+  games and games under seven moves each are left out.
+- **One thing to fix** names the mistake that cost you the most and keeps coming back,
+  such as "You left a piece hanging in 5 of your last 20 games", with links to the moves.
+  A piece left hanging for several moves counts once. There are five kinds: pieces left
+  hanging, pieces you could have won, checkmates you walked into, checkmates you missed,
+  and won games that ended in stalemate. Without a clear pattern in at least ten games
+  it isn't shown.
+- **Is it getting rarer?** counts that mistake for every ten games you played. One or two
+  games more or fewer is ordinary luck, so it only says yes or no from three.
+- **Today's practice** takes about ten minutes: positions from that mistake first, then
+  puzzles you missed. What you miss comes back the next day, then less and less often.
+  Any move that keeps your position counts, not only the engine's favourite.
+- Each position first asks **What is your opponent threatening?**, the question to ask
+  before every move. The home screen shows how often you spotted it this week.
+
 **Explain why (AI)**
 
 - Ask an LLM (OpenAI, Anthropic or OpenRouter key) why a move was a blunder or

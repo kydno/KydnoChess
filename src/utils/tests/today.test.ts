@@ -1,0 +1,191 @@
+import { createEmptyCard } from "ts-fsrs";
+import { describe, expect, test } from "vitest";
+import type { MistakeKind } from "../mistakes";
+import type { PuzzleRecord } from "../puzzleHistory";
+import {
+    collectCards,
+    countsForReview,
+    findingHeadline,
+    findPattern,
+    gradeCard,
+    mistakeTrend,
+    planSession,
+    type PracticeCard,
+    type ReviewedGame,
+    threatsThisWeek,
+} from "../today";
+
+const DAY = 24 * 3600 * 1000;
+const NOW = new Date(2026, 5, 15, 12);
+
+/** Game number `n`, 0 being the newest, with these mistakes. */
+function game(n: number, kinds: MistakeKind[] = [], cost = 30, threatened = false): ReviewedGame {
+    return {
+        key: `g${n}`,
+        database: "db",
+        gameId: n,
+        playedAt: NOW.getTime() - (n + 1) * DAY,
+        opponent: "Someone",
+        result: "lost",
+        mistakes: kinds.map((kind, i) => ({
+            kind,
+            ply: 9 + 2 * i,
+            fen: "",
+            played: "a2a3",
+            best: "b2b3",
+            san: "a3",
+            before: { value: { type: "cp", value: 0 }, wdl: null },
+            cost,
+            threatened,
+        })),
+    };
+}
+const games = (kindsOf: (n: number) => MistakeKind[], count: number) =>
+    Array.from({ length: count }, (_, n) => game(n, kindsOf(n)));
+
+describe("findPattern", () => {
+    test("says nothing with fewer than ten games, however bad they were", () => {
+        expect(findPattern(games(() => ["hanging"], 9))).toBeNull();
+    });
+
+    test("says nothing about a mistake made only twice", () => {
+        expect(findPattern(games((n) => (n < 2 ? ["hanging"] : []), 10))).toBeNull();
+    });
+
+    test("counts games, not mistakes, and looks at the latest ten only", () => {
+        const twice = games((n) => (n < 3 || n > 10 ? ["hanging", "hanging"] : []), 15);
+        const finding = findPattern(twice)!;
+        expect(findingHeadline(finding)).toBe(
+            "You left a piece hanging in 3 of your last 10 games.",
+        );
+        expect(finding.games.map((g) => g.key)).toEqual(["g0", "g1", "g2"]);
+    });
+
+    test("picks what cost the most, not what happened most often", () => {
+        const all = Array.from({ length: 10 }, (_, n) =>
+            n < 3 ? game(n, ["allowedMate"], 80) : game(n, ["freePiece"], 12),
+        );
+        expect(findPattern(all)?.kind).toBe("allowedMate");
+    });
+
+    test("a rarer mistake shows over twenty games", () => {
+        expect(findPattern(games((n) => (n % 5 === 0 ? ["hanging"] : []), 20))?.window).toBe(20);
+    });
+});
+
+describe("mistakeTrend", () => {
+    test("needs two full sets of ten games", () => {
+        expect(
+            mistakeTrend(
+                games(() => ["hanging"], 19),
+                "hanging",
+            ),
+        ).toBeNull();
+    });
+
+    test("a difference of one or two games is no change", () => {
+        const trend = mistakeTrend(
+            games((n) => (n < 3 || (n >= 10 && n < 15) ? ["hanging"] : []), 20),
+            "hanging",
+        )!;
+        expect(trend.buckets.map((b) => b.games)).toEqual([5, 3]);
+        expect(trend.verdict).toBe("same");
+    });
+
+    test("tells rarer from more often", () => {
+        const oldOnes = games((n) => (n >= 10 ? ["hanging"] : []), 20);
+        const newOnes = games((n) => (n < 10 ? ["hanging"] : []), 20);
+        expect(mistakeTrend(oldOnes, "hanging")?.verdict).toBe("rarer");
+        expect(mistakeTrend(newOnes, "hanging")?.verdict).toBe("more");
+    });
+});
+
+const puzzle = (id: number, daysAgo: number, right: boolean, db = "Lichess.duckdb") =>
+    ({
+        id,
+        db,
+        fen: "",
+        moves: ["e2e4", "e7e5"],
+        rating: 800,
+        completion: right ? "correct" : "incorrect",
+        startedAt: NOW.getTime() - daysAgo * DAY,
+    }) as PuzzleRecord;
+
+describe("practice cards", () => {
+    test("only missed puzzles come back, and not on the same day", () => {
+        const cards = collectCards([], [], [puzzle(1, 0, false), puzzle(2, 3, true)]);
+        expect(cards).toHaveLength(1);
+        expect(planSession(cards, null, NOW)).toHaveLength(0);
+        expect(planSession(cards, null, new Date(NOW.getTime() + 2 * DAY))).toHaveLength(1);
+    });
+
+    test("solving a missed puzzle elsewhere puts it off; collecting twice changes nothing", () => {
+        const missed = collectCards([], [], [puzzle(1, 5, false)]);
+        const solved = collectCards(missed, [], [puzzle(1, 5, false), puzzle(1, 1, true)]);
+        expect(solved[0].card.due.getTime()).toBeGreaterThan(missed[0].card.due.getTime());
+        expect(collectCards(solved, [], [puzzle(1, 5, false), puzzle(1, 1, true)])).toBe(solved);
+    });
+
+    test("dates survive being saved as JSON", () => {
+        const saved: PracticeCard[] = JSON.parse(
+            JSON.stringify(collectCards([], [], [puzzle(1, 5, false)])),
+        );
+        expect(collectCards(saved, [], [puzzle(1, 5, false)])).toBe(saved);
+        expect(planSession(saved, null, NOW)).toHaveLength(1);
+        expect(gradeCard(saved[0].card, true, NOW).due.getTime()).toBeGreaterThan(NOW.getTime());
+    });
+
+    test("a right answer waits longer than a wrong one", () => {
+        const card = createEmptyCard(NOW);
+        const right = gradeCard(card, true, NOW).due.getTime();
+        const wrong = gradeCard(card, false, NOW).due.getTime();
+        expect(right).toBeGreaterThan(wrong);
+        expect(wrong - NOW.getTime()).toBeGreaterThanOrEqual(DAY / 2);
+    });
+
+    test("a session is ten long: the mistake to fix, then puzzles from games, then the rest", () => {
+        const history = [
+            ...Array.from({ length: 5 }, (_, i) => puzzle(i, 5, false)),
+            puzzle(99, 4, false, "My games.duckdb"),
+        ];
+        const cards = collectCards(
+            [],
+            games(() => ["hanging", "freePiece"], 8),
+            history,
+        );
+        const session = planSession(cards, "hanging", NOW);
+        expect(session).toHaveLength(10);
+        expect(session.slice(0, 6).every((c) => c.type === "own" && c.kind === "hanging")).toBe(
+            true,
+        );
+        expect(session[6].id).toBe("puzzle My games.duckdb 99");
+    });
+
+    test("without missed puzzles your own mistakes fill the session", () => {
+        const cards = collectCards(
+            [],
+            games(() => ["hanging"], 12),
+            [],
+        );
+        expect(planSession(cards, "hanging", NOW)).toHaveLength(10);
+    });
+});
+
+test("which games count", () => {
+    const base = { result: "1-0" as const, ply_count: 40 };
+    expect(countsForReview({ ...base, time_control: "600+5" })).toBe(true);
+    expect(countsForReview({ ...base, time_control: "1/86400" })).toBe(true);
+    expect(countsForReview({ ...base, time_control: "60" })).toBe(false);
+    expect(countsForReview({ ...base, time_control: "600", ply_count: 7 })).toBe(false);
+    expect(countsForReview({ ...base, time_control: "600", result: "*" })).toBe(false);
+});
+
+test("threat answers count for a week", () => {
+    const now = NOW.getTime();
+    const answers = [
+        { at: now - 8 * DAY, right: true },
+        { at: now - DAY, right: true },
+        { at: now, right: false },
+    ];
+    expect(threatsThisWeek(answers, now)).toEqual({ right: 1, total: 2 });
+});

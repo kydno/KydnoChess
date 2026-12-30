@@ -26,6 +26,7 @@ import BoardGame from "../boards/BoardGame";
 import { TreeStateProvider } from "../common/TreeStateContext";
 import DatabaseView from "../databases/DatabaseView";
 import Puzzles from "../puzzles/Puzzles";
+import Practice from "../today/Practice";
 import { BoardTab } from "./BoardTab";
 import ConfirmChangesModal from "./ConfirmChangesModal";
 import NewTabHome from "./NewTabHome";
@@ -451,6 +452,7 @@ function TabSwitch({ tab }: { tab: Tab }) {
       {match(tab.type)
         .with("new", () => <NewTabHome id={tab.value} />)
         .with("databases", () => <DatabaseView />)
+        .with("today", () => <Practice id={tab.value} />)
         .with("play", () => (
           <TreeStateProvider id={tab.value}>
             <Mosaic<ViewId>

@@ -18,6 +18,7 @@ import { match } from "ts-pattern";
 import type { Dirs } from "@/App";
 import AboutModal from "@/components/About";
 import { SideBar } from "@/components/Sidebar";
+import BackgroundReview from "@/components/today/BackgroundReview";
 import TopBar from "@/components/TopBar";
 import {
   activeTabAtom,
@@ -367,6 +368,7 @@ function RootLayout() {
         },
       }}
     >
+      <BackgroundReview />
       <AboutModal opened={opened} setOpened={setOpened} />
       {!isNative &&
         (import.meta.env.VITE_PLATFORM === "win32" ||
