@@ -25,6 +25,7 @@ import {
   todayStatusAtom,
 } from "@/state/today";
 import { fetchNewGames, refreshCards, showMistake } from "@/utils/backgroundReview";
+import type { MistakeKind } from "@/utils/mistakes";
 import {
   describeMistake,
   type Finding,
@@ -35,6 +36,7 @@ import {
   PRACTICE_LABELS,
   threatsThisWeek,
   type Trend,
+  trendCaption,
 } from "@/utils/today";
 import classes from "./TodaySection.module.css";
 
@@ -117,45 +119,44 @@ export default function TodaySection({ tabId }: { tabId: string }) {
           </Group>
         )}
       </Group>
-      <SimpleGrid cols={{ base: 1, md: finding ? (trend ? 3 : 2) : 1 }} spacing="xl">
+      <SimpleGrid cols={{ base: 1, lg: finding ? (trend ? 3 : 2) : 1 }} spacing="xl">
         {finding && <FindingPanel finding={finding} />}
-        {finding && trend && <TrendPanel trend={trend} />}
+        {finding && trend && <TrendPanel kind={finding.kind} trend={trend} />}
         {(session.length > 0 || practisedToday) && (
-          <Stack gap="xs" align="flex-start">
-            <Text size="sm" c="dimmed" fw={500}>
-              Today&apos;s practice
-            </Text>
-            {practisedToday && (
-              <Text>
-                Practised today: {practisedToday.right} of {practisedToday.done} right the first
-                time.
-              </Text>
-            )}
+          <Stack gap="xs" maw={finding ? undefined : 420}>
+            <PanelHeader
+              label="Today's practice"
+              title={
+                practisedToday
+                  ? `Done: ${practisedToday.right} of ${practisedToday.done} right first time`
+                  : `About ${session.length} ${session.length === 1 ? "minute" : "minutes"}`
+              }
+              text="Before every move, ask: what is my opponent threatening?"
+            />
+            <div>
+              {finding && <Count label={PRACTICE_LABELS[finding.kind]} value={main} />}
+              <Count label="Puzzles you missed, due again" value={puzzles} />
+              <Count
+                label={finding ? "Your other mistakes" : "Mistakes from your games"}
+                value={others}
+              />
+              {threats.total > 0 && (
+                <Count
+                  label="Threats you spotted this week"
+                  value={`${threats.right} of ${threats.total}`}
+                />
+              )}
+            </div>
             {session.length > 0 && (
-              <>
-                {!practisedToday && (
-                  <Text fw={600} size="lg" lh={1.3}>
-                    About {session.length} {session.length === 1 ? "minute" : "minutes"}
-                  </Text>
-                )}
-                <Box w="100%" maw={360}>
-                  {finding && <Count label={PRACTICE_LABELS[finding.kind]} count={main} />}
-                  <Count label="Puzzles you missed, due again" count={puzzles} />
-                  <Count
-                    label={finding ? "Your other mistakes" : "Mistakes from your games"}
-                    count={others}
-                  />
-                </Box>
-                <Button onClick={startPractice} variant={practisedToday ? "light" : "filled"}>
-                  {practisedToday ? "Practise more" : "Start practice"}
-                </Button>
-              </>
+              <Button
+                fullWidth
+                mt="auto"
+                onClick={startPractice}
+                variant={practisedToday ? "light" : "filled"}
+              >
+                {practisedToday ? "Practise more" : "Start practice"}
+              </Button>
             )}
-            <Text size="sm" c="dimmed">
-              Before every move, ask: what is my opponent threatening?
-              {threats.total > 0 &&
-                ` You spotted it ${threats.right} of ${threats.total} times this week.`}
-            </Text>
           </Stack>
         )}
       </SimpleGrid>
@@ -163,15 +164,35 @@ export default function TodaySection({ tabId }: { tabId: string }) {
   );
 }
 
-function Count({ label, count }: { label: string; count: number }) {
-  if (count === 0) return null;
+/** The top of each column. The text keeps room for two lines, so what follows lines up. */
+function PanelHeader({ label, title, text }: { label: string; title: string; text?: string }) {
   return (
-    <Group justify="space-between" wrap="nowrap">
-      <Text size="sm">{label}</Text>
-      <Text size="sm" fw={600}>
-        {count}
+    <>
+      <Text size="sm" c="dimmed" fw={500}>
+        {label}
       </Text>
-    </Group>
+      <Text fw={600} size="lg" lh={1.3}>
+        {title}
+      </Text>
+      <Text size="sm" mih={{ lg: "2lh" }}>
+        {text}
+      </Text>
+    </>
+  );
+}
+
+function Count({ label, value }: { label: string; value: number | string }) {
+  if (value === 0) return null;
+  return (
+    <>
+      <Divider />
+      <Group justify="space-between" wrap="nowrap" py="sm">
+        <Text size="sm">{label}</Text>
+        <Text size="sm" fw={600} style={{ flexShrink: 0 }}>
+          {value}
+        </Text>
+      </Group>
+    </>
   );
 }
 
@@ -183,18 +204,15 @@ function FindingPanel({ finding }: { finding: Finding }) {
 
   return (
     <Stack gap="xs">
-      <Text size="sm" c="dimmed" fw={500}>
-        One thing to fix
-      </Text>
-      <Text fw={600} size="lg" lh={1.3}>
-        {findingHeadline(finding)}
-      </Text>
-      {kind === "hanging" && threatened > 0 && (
-        <Text size="sm">
-          In {threatened} of those {games.length}, the piece was already under attack and you left
-          it there.
-        </Text>
-      )}
+      <PanelHeader
+        label="One thing to fix"
+        title={findingHeadline(finding)}
+        text={
+          kind === "hanging" && threatened > 0
+            ? `In ${threatened} of those ${games.length}, the piece was already under attack and you left it there.`
+            : undefined
+        }
+      />
       <div>
         {(showAll ? games : games.slice(0, SHOWN_GAMES)).map((game) => {
           const mistake = game.mistakes.find((m) => m.kind === kind)!;
@@ -247,34 +265,34 @@ function FindingPanel({ finding }: { finding: Finding }) {
 
 const VERDICTS: Record<Trend["verdict"], string> = {
   rarer: "Yes, it is.",
-  same: "About the same so far.",
+  same: "No clear change yet.",
   more: "Not yet: it's happening more often.",
 };
 
-function TrendPanel({ trend: { buckets, verdict } }: { trend: Trend }) {
+function TrendPanel({ kind, trend }: { kind: MistakeKind; trend: Trend }) {
+  const rates = trend.buckets.map((b) => b.mistakes / b.moves);
+  const highest = Math.max(...rates);
   return (
     <Stack gap="xs">
-      <Text size="sm" c="dimmed" fw={500}>
-        Is it getting rarer?
-      </Text>
-      <Text fw={600} size="lg" lh={1.3}>
-        {VERDICTS[verdict]}
-      </Text>
-      <Text size="sm" c="dimmed">
-        Games with this mistake, for every 10 you played
-      </Text>
+      <PanelHeader
+        label="Is it getting rarer?"
+        title={VERDICTS[trend.verdict]}
+        text={trendCaption(kind, trend)}
+      />
       <div className={classes.bars}>
-        {buckets.map((b, i) => {
-          const latest = i === buckets.length - 1;
+        {trend.buckets.map((b, i) => {
+          const latest = i === trend.buckets.length - 1;
+          const height = highest > 0 ? rates[i] / highest : 0;
           return (
             <div key={b.to} className={classes.bar}>
+              <div style={{ flexGrow: 1 - height }} />
               <Text size="sm" fw={600}>
-                {b.games}
+                {(rates[i] * 100).toFixed(1)}%
               </Text>
               <div
                 className={classes.fill}
                 data-latest={latest || undefined}
-                style={{ height: `${Math.max(2, b.games * 10)}px` }}
+                style={{ flexGrow: height }}
               />
               <Text size="xs" c="dimmed" truncate>
                 {latest ? "Latest" : dayjs(b.to).format("MMM YYYY")}

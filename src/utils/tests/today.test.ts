@@ -13,6 +13,7 @@ import {
     type PracticeCard,
     type ReviewedGame,
     threatsThisWeek,
+    trendCaption,
 } from "../today";
 
 const DAY = 24 * 3600 * 1000;
@@ -27,6 +28,7 @@ function game(n: number, kinds: MistakeKind[] = [], cost = 30, threatened = fals
         playedAt: NOW.getTime() - (n + 1) * DAY,
         opponent: "Someone",
         result: "lost",
+        myMoves: 30,
         mistakes: kinds.map((kind, i) => ({
             kind,
             ply: 9 + 2 * i,
@@ -83,13 +85,38 @@ describe("mistakeTrend", () => {
         ).toBeNull();
     });
 
-    test("a difference of one or two games is no change", () => {
+    test("counts mistakes against moves; a small difference is no change", () => {
         const trend = mistakeTrend(
-            games((n) => (n < 3 || (n >= 10 && n < 15) ? ["hanging"] : []), 20),
+            games(
+                (n) => (n < 3 ? ["hanging", "hanging"] : n >= 10 && n < 15 ? ["hanging"] : []),
+                20,
+            ),
             "hanging",
         )!;
-        expect(trend.buckets.map((b) => b.games)).toEqual([5, 3]);
+        expect(trend.buckets.map((b) => [b.mistakes, b.moves])).toEqual([
+            [5, 300],
+            [6, 300],
+        ]);
         expect(trend.verdict).toBe("same");
+        expect(trendCaption("hanging", trend)).toBe(
+            "The share of your moves that left a piece hanging. In your last 10 games: about 1 in 50.",
+        );
+    });
+
+    test("the same number of mistakes in much longer games is rarer", () => {
+        const all = games(() => ["hanging"], 20).map((g, n) =>
+            n < 10 ? { ...g, myMoves: 90 } : g,
+        );
+        expect(mistakeTrend(all, "hanging")?.verdict).toBe("rarer");
+    });
+
+    test("never made in twenty games is no change", () => {
+        const trend = mistakeTrend(
+            games(() => [], 20),
+            "hanging",
+        )!;
+        expect(trend.verdict).toBe("same");
+        expect(trendCaption("hanging", trend)).toContain("In your last 10 games: none.");
     });
 
     test("tells rarer from more often", () => {

@@ -18,6 +18,8 @@ export type ReviewedGame = {
     playedAt: number;
     opponent: string;
     result: "won" | "lost" | "drew";
+    /** How many moves you made in it. */
+    myMoves: number;
     mistakes: (Mistake & {
         san: string;
         bestSan?: string;
@@ -153,18 +155,18 @@ export function describeMistake(m: ReviewedGame["mistakes"][number]): string {
 // ---- Is it getting rarer? ----
 
 /**
- * Games out of ten the rate has to move before the page calls it a change. Between two sets of
- * ten games one or two more or fewer is ordinary luck.
+ * How far the latest rate has to be from the earlier one, in standard errors, before the page calls
+ * it a change. Chance alone gets past this in about one of ten comparisons.
  */
-const REAL_CHANGE = 3;
+const REAL_CHANGE = 1.65;
 
 export type Trend = {
     /** Oldest first; the last one is your latest ten games. */
-    buckets: { from: number; to: number; games: number }[];
+    buckets: { from: number; to: number; mistakes: number; moves: number }[];
     verdict: "rarer" | "same" | "more";
 };
 
-/** The mistake per ten games over time; null until there are two full sets of ten. */
+/** The share of your moves that were this mistake, per ten games; null until there are twenty. */
 export function mistakeTrend(reviewed: ReviewedGame[], kind: MistakeKind): Trend | null {
     const games = newestFirst(reviewed);
     const buckets: Trend["buckets"] = [];
@@ -173,15 +175,39 @@ export function mistakeTrend(reviewed: ReviewedGame[], kind: MistakeKind): Trend
         buckets.unshift({
             from: set[BUCKET - 1].playedAt,
             to: set[0].playedAt,
-            games: set.filter((g) => g.mistakes.some((m) => m.kind === kind)).length,
+            mistakes: sum(set, (g) => g.mistakes.filter((m) => m.kind === kind).length),
+            moves: sum(set, (g) => g.myMoves),
         });
     }
     if (buckets.length < 2) return null;
+    const latest = buckets[buckets.length - 1];
     const earlier = buckets.slice(0, -1);
-    const usual = earlier.reduce((sum, b) => sum + b.games, 0) / earlier.length;
-    const change = buckets[buckets.length - 1].games - usual;
-    const verdict = change <= -REAL_CHANGE ? "rarer" : change >= REAL_CHANGE ? "more" : "same";
-    return { buckets, verdict };
+    const before = {
+        mistakes: sum(earlier, (b) => b.mistakes),
+        moves: sum(earlier, (b) => b.moves),
+    };
+    const overall = (latest.mistakes + before.mistakes) / (latest.moves + before.moves);
+    const error = Math.sqrt(overall * (1 - overall) * (1 / latest.moves + 1 / before.moves));
+    const change = latest.mistakes / latest.moves - before.mistakes / before.moves;
+    const real = error > 0 && Math.abs(change) >= REAL_CHANGE * error;
+    return { buckets, verdict: !real ? "same" : change < 0 ? "rarer" : "more" };
+}
+
+const sum = <T>(items: T[], of: (item: T) => number) => items.reduce((n, x) => n + of(x), 0);
+
+const SHARE_LABELS: Record<MistakeKind, string> = {
+    hanging: "left a piece hanging",
+    freePiece: "missed a chance to win a piece",
+    allowedMate: "walked into checkmate",
+    missedMate: "missed a checkmate",
+    stalemate: "let a win slip into stalemate",
+};
+
+/** What the trend's percentages mean, with the latest one as "1 in 40". */
+export function trendCaption(kind: MistakeKind, { buckets }: Trend): string {
+    const { mistakes, moves } = buckets[buckets.length - 1];
+    const lately = mistakes > 0 ? `about 1 in ${Math.round(moves / mistakes)}` : "none";
+    return `The share of your moves that ${SHARE_LABELS[kind]}. In your last ${BUCKET} games: ${lately}.`;
 }
 
 // ---- Practice cards ----

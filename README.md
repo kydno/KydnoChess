@@ -43,8 +43,9 @@ marking novelties are gone. New here:
   hanging, pieces you could have won, checkmates you walked into, checkmates you missed,
   and won games that ended in stalemate. Without a clear pattern in at least ten games
   it isn't shown.
-- **Is it getting rarer?** counts that mistake for every ten games you played. One or two
-  games more or fewer is ordinary luck, so it only says yes or no from three.
+- **Is it getting rarer?** shows what percentage of your moves were that mistake, for every
+  ten games you played. Small ups and downs are ordinary luck, so it only says yes or no
+  when the difference is bigger than that.
 - **Today's practice** takes about ten minutes: positions from that mistake first, then
   puzzles you missed. What you miss comes back the next day, then less and less often.
   Any move that keeps your position counts, not only the engine's favourite.
@@ -145,8 +146,9 @@ local server and the desktop window is turned off.
 
 ## Versioning
 
-KydnoChess started at **v1.0.0**. Every commit bumps the patch version by one
-(1.0.0 → 1.0.1 → …): run `node scripts/bump-version.mjs` as part of each commit.
+KydnoChess started at **v1.0.0**. Every commit bumps the version by one
+(1.1.5 → 1.1.6 → …): run `node scripts/bump-version.mjs` as part of each commit. The last
+two parts stay single digits, so 1.1.9 is followed by 1.2.0.
 Work that isn't verified yet is released as **beta**: same plain version number,
 commit message ending in `(beta)`, kept on a `vX.Y.Z-beta` branch. Once it's verified
 it lands on `main` as one normal release. See [CLAUDE.md](./CLAUDE.md) for details.

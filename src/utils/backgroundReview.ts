@@ -222,6 +222,7 @@ async function reviewGame(
         playedAt: playedAt(game),
         opponent: me === "white" ? game.black : game.white,
         result: game.result === "1/2-1/2" ? "drew" : won ? "won" : "lost",
+        myMoves: line.slice(0, -1).filter((n) => positionFromFen(n.fen)[0]?.turn === me).length,
         mistakes: findMistakes(line, me, { engineBest, ratings }, lines).map((m) => {
             const before = line.findIndex((n) => n.halfMoves === m.ply) - 1;
             return {
